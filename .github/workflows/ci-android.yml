@@ -8,6 +8,10 @@ on:
       - 'game/**'
       - 'backend/**'
       - 'scripts/**'
+      - 'docs/**'
+      - 'HAFT_KHAN_GDD_PRD_2.1.md'
+      - 'README.md'
+      - '.gitignore'
 
 permissions:
   contents: read
