@@ -27,6 +27,7 @@ const LEGS = [
   leg('BR', 0.175, false, Math.PI + 0.28, [0.175, 1.02, 0.58], [0.175, 0.47, 0.73], [0.175, 0, 0.61]),
 ];
 const REIN_SEGS = 10;
+let TAIL_SWEEP = 0.5; // yaw of the tail root at a gallop (sign chosen for the chase camera)
 const BODY_DROP = 0.40; // crouch: the body drops this much (the legs fold through IK so the hooves stay on the ground)
 
 /**
@@ -77,6 +78,7 @@ function flexTube(segs = 10, rad = 6, r = 0.007) {
   return m;
 }
 
+export const setTailSweep = (v) => { TAIL_SWEEP = v; };
 export function buildHero() {
   const inst = instantiate('hero', { material: () => PLACEHOLDER });
   const root = inst.root;
@@ -151,7 +153,7 @@ export function animateHero(H, t, dt, st) {
   R.rot('ear_L', -flick, 0, Math.sin(t * 2.3) * 0.06); R.rot('ear_R', -flick * 0.4, 0, Math.sin(t * 2.7 + 1) * 0.06);
   // ---- tail: lifted by speed, swings and flutters
   const lift = -0.10 - sp * 0.012 - air * 0.25 - d * 0.15;
-  R.rot('tail_1', lift + Math.sin(ph) * 0.08, 0, Math.sin(ph * 0.5) * 0.22);
+  R.rot('tail_1', lift + Math.sin(ph) * 0.08, TAIL_SWEEP * Math.min(1, sp / 8), Math.sin(ph * 0.5) * 0.22); // swept aside by the wind so the rump stays readable from the chase cam
   R.rot('tail_2', Math.sin(ph * 0.5 - 0.6) * 0.10, 0, Math.sin(ph * 0.5 - 0.9) * 0.18);
   R.rot('tail_3', Math.sin(ph * 0.5 - 1.2) * 0.12, 0, Math.sin(ph * 0.5 - 1.5) * 0.16);
 

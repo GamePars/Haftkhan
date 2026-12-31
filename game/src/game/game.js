@@ -1111,7 +1111,7 @@ export class Game {
     const portrait = this.camera.aspect < 1;
     if (this.state === 'menu') {
       // hero showcase: a slow drift on the front-right three-quarter, hero framed slightly above the centre
-      const a = Math.PI - 0.55 + Math.sin(this.t * 0.17) * 0.18, r = portrait ? 10.4 : 10.2; // front-right three-quarter, far enough for the home layout
+      const a = Math.PI - 0.55 + Math.sin(this.t * 0.17) * 0.18, r = portrait ? 9.6 : 9.4; // front-right three-quarter, sized for the home layout's showcase band
       px = Math.sin(a) * r; py = 1.7 + Math.sin(this.t * 0.11) * 0.12; pz = Math.cos(a) * r;
       lx = 0; ly = 1.5; lz = 0; fov = portrait ? 36 : 34;
     } else if (this.state === 'dying' || this.state === 'over' || this.state === 'reviving') {

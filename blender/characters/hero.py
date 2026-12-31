@@ -231,25 +231,17 @@ def build_rider(mats):
     m.sweep([(hx, hy - 0.124, hz - 0.024, 0.08, 0.035), (hx, hy - 0.136, hz - 0.118, 0.07, 0.03), (hx, hy - 0.112, hz - 0.20, 0.022, 0.013)], sections=8, steps=2)
     objs.append((m.obj('rhair', mats['vc']), 'rider_head', 'hair'))
 
-    # ---- helmet: leopard cap with gold brow band, cat nose/muzzle, tiger ears, red tuft
+    # ---- helmet: a leopard-skin cap with a gold brow band and a gold knob (the pelt is worn as a hood; the face — eyes,
+    # brows, moustache, beard — stays the focal point: no animal face on the brow, no cat ears)
     m = K.M()
     m.lathe([(0.0, 0.165), (0.065, 0.155), (0.108, 0.127), (0.134, 0.085), (0.146, 0.038), (0.15, 0.0), (0.141, -0.005)], seg=20, c=(hx, hy, hz + 0.018), scale=(1.0, 1.1, 1.0))
     objs.append((m.obj('helm', mats['vc']), 'rider_head', 'leopard'))
-    for sx, nm in ((-1, 'L'), (1, 'R')):
-        m = K.M()
-        m.sweep([(hx + sx * 0.094, hy - 0.035, hz + 0.13, 0.053, 0.029), (hx + sx * 0.118, hy - 0.024, hz + 0.218, 0.045, 0.024), (hx + sx * 0.136, hy - 0.012, hz + 0.27, 0.009, 0.005)], sections=8, steps=2)
-        objs.append((m.obj('helmear_' + nm, mats['vc']), 'rider_head', 'leopard'))
     m = K.M()
     m.lathe([(0.154, -0.019), (0.158, 0.0), (0.154, 0.026), (0.144, 0.031), (0.144, -0.024)], seg=20, c=(hx, hy, hz + 0.02), scale=(1.0, 1.1, 1.0))
     objs.append((m.obj('helmrim', mats['metal']), 'rider_head', 'gold'))
-    m = K.M()   # white muzzle patch + gold cat nose on the brow of the helmet
-    m.ell((hx, hy + 0.136, hz + 0.041), (0.071, 0.03, 0.041))
-    for sx in (-1, 1):
-        m.ell((hx + sx * 0.033, hy + 0.163, hz + 0.059), (0.024, 0.014, 0.019))
-    objs.append((m.obj('helmmuzzle', mats['vc']), 'rider_head', 'ivory'))
     m = K.M()
-    m.ell((hx, hy + 0.168, hz + 0.073), (0.02, 0.012, 0.013))
-    objs.append((m.obj('helmnose', mats['metal']), 'rider_head', 'gold'))
+    m.lathe([(0.0, 0.222), (0.026, 0.208), (0.034, 0.186), (0.03, 0.172), (0.016, 0.168)], seg=14, c=(hx, hy, hz + 0.018), scale=(1.0, 1.1, 1.0))
+    objs.append((m.obj('helmknot', mats['metal']), 'rider_head', 'gold'))
     m = K.M()
     m.sweep([(hx, hy - 0.047, hz + 0.142, 0.035, 0.024), (hx, hy - 0.07, hz + 0.20, 0.033, 0.021), (hx, hy - 0.118, hz + 0.236, 0.007, 0.004)], sections=8, steps=2)
     objs.append((m.obj('helmtuft', mats['vc']), 'rider_head', 'tuft'))
