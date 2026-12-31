@@ -24,7 +24,7 @@ export function beatStarts(meter) { const s = []; let p = 0; for (const b of met
 export const beatLengths = (meter) => meter.beats;
 
 // ---- melodic figures: how one pulse is divided (sums to the pulse length)
-const FIG4 = [[4], [2, 2], [1, 1, 2], [2, 1, 1], [1, 2, 1], [3, 1], [1, 3], [1, 1, 1, 1], [1, 1, 1, 2]];
+const FIG4 = [[4], [2, 2], [1, 1, 2], [2, 1, 1], [1, 2, 1], [3, 1], [1, 3], [1, 1, 1, 1]];
 const FIG6 = [[6], [3, 3], [2, 2, 2], [4, 2], [2, 4], [3, 2, 1], [1, 2, 3], [2, 3, 1], [1, 3, 2], [4, 1, 1], [1, 1, 4], [2, 2, 1, 1], [1, 1, 2, 2], [1, 1, 1, 1, 1, 1], [3, 1, 1, 1], [1, 1, 1, 3], [2, 1, 1, 2]];
 export const FIGURES = { 4: FIG4, 6: FIG6 };
 

@@ -171,7 +171,7 @@ export class MusicLayer {
         const map = kind === 'big' ? { X: 'timpani', B: 'tom', T: 'tek', D: 'dom', t: 'pel' } : { D: 'dom', T: 'tek', t: 'pel', B: 'tom', X: 'timpani' };
         const inst = kind === 'big' ? 'davul' : kind;
         const vel = ({ D: 0.95, T: 0.72, t: 0.42, B: 0.75, X: 1.0 })[s.sym] * d.level * (0.92 + r.gauss() * 0.06) * (kind === 'big' ? 1.15 : 1);
-        this.push({ t: t0 + s.pos * s16 + r.gauss() * 0.004, inst, bus: 'drums', hz: 0, dur: 0.3, vel, opts: { stroke: map[sym] } });
+        this.push({ t: t0 + s.pos * s16 + (s.pos ? r.gauss() * 0.004 : 0), inst, bus: 'drums', hz: 0, dur: 0.3, vel, opts: { stroke: map[sym] } }); // downbeats exact
       }
     }
     // 6) boss part (same clock) ------------------------------------------------------------------------------
@@ -184,7 +184,7 @@ export class MusicLayer {
       const pats = drumPatterns(d.kind, m.id); const strokes = parsePattern(pats[(n + (d.kind === 'tombak' ? 0 : 1)) % pats.length], m);
       const fill = (n % 2 === 1) ? addFill(r, strokes, m, 0.5 * this.energy + 0.25) : strokes;
       for (const s of fill) { const inst = d.kind === 'tombak' ? 'tombak' : 'davul'; const map = { D: 'dom', T: 'tek', t: 'pel', B: 'tom', X: 'timpani' };
-        this.push({ t: t0 + s.pos * s16 + r.gauss() * 0.003, inst, bus: 'boss', boss: true, hz: 0, dur: 0.3, vel: ({ D: 1, T: 0.8, t: 0.45, B: 0.8, X: 1 })[s.sym] * d.level * L, opts: { stroke: map[s.sym] } }); }
+        this.push({ t: t0 + s.pos * s16 + (s.pos ? r.gauss() * 0.003 : 0), inst, bus: 'boss', boss: true, hz: 0, dur: 0.3, vel: ({ D: 1, T: 0.8, t: 0.45, B: 0.8, X: 1 })[s.sym] * d.level * L, opts: { stroke: map[s.sym] } }); }
     }
     // pulsing bass in eighths (sixteentths in the last bar of a 4-bar group)
     const per = (n % 4 === 3) ? 1 : 2;
