@@ -334,6 +334,8 @@ export class World {
 
   /** speed streaks around the road's vanishing point, 0..1 (0 for reduced motion). Optional for game.js. */
   setStreak(v) { this.sky.setStreak(clamp(v, 0, 1)); }
+  /** put a gate just ahead (z0) so the player rides under one when a khan opens; the others follow every GATE_PERIOD */
+  resetGates(z0 = -60) { this.gateZ[0] = z0; this.gateZ[1] = z0 - GATE_PERIOD; this.gateZ[2] = z0 - 2 * GATE_PERIOD; }
 
   /** soft blob shadow (a Mesh) for actors: add to the scene, then call updateBlob() each frame. */
   blob(size = 2.6, opacity = 0.55) {

@@ -527,7 +527,7 @@ export class Game {
 
   enterKhan() {
     const zi = this.khan, z = ZONES[zi];
-    this.world.setZone(zi);
+    this.world.setZone(zi); this.world.resetGates?.(-24); // ride under a gate as the khan opens
     this.audio.setScene('run', { zone: zi, seed: this.runSeed }); this.audio.setZone(zi); // the khan's mood; a new run = a new suite
     this.run.khan = Math.max(this.run.khan, this.mode === 'campaign' ? zi + 1 : KHANS);
     const unlocked = !this.store.data.codex[zi];
