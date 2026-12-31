@@ -73,7 +73,7 @@ export const MENU_MOOD = { // home: calm
   density: 0.45, energy: 0.2, lilt: 0.85, rest: 0.35, rangeLow: 3, rangeHigh: 8, orn: ORN(0.2, 0.25, 0.4, 0.08, 0.2, 0.45),
 };
 export const BOSS_MOOD = { // intensity part added over any zone while a trial runs
-  drums: [{ kind: 'davul', level: 0.3 }, { kind: 'tombak', level: 0.17 }], bass: 0.22, braam: 0.24, horn: 0.16, timpani: 0.24, tempo: 1.08,
+  drums: [{ kind: 'davul', level: 0.16 }, { kind: 'tombak', level: 0.09 }], bass: 0.12, braam: 0.13, horn: 0.08, timpani: 0.12, tempo: 1.08, // the part adds energy, not loudness (scenes stay at −18 LUFS ± 2)
 };
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);

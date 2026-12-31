@@ -71,7 +71,7 @@ def build_js(name, seconds, seed, style):
             parts.append(f"e.play('{n}'); e.advance(1.4);")
         for i, n in enumerate(ui_names):
             parts.append(f"e.ui('{n}'); e.advance(1.0);")
-        setup = setup.replace('__SFX__', ' '.join(parts) + ' e.advance(0.5);')
+        post = setup.replace('__SFX__', ' '.join(parts) + ' e.advance(0.5);')
     setup = setup.replace('__SEC__', str(seconds)).replace('__SEED__', str(seed))
     style = style or default_style
     return f"""(async () => {{
