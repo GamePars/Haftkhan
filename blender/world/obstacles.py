@@ -764,6 +764,37 @@ def ob_warwall():
     return None
 
 
+def ob_icewall():
+    """full (section, 4 m long): the Div's frozen wall — three courses of dark cave blocks under an ice glaze, icicles
+    and glowing frost on both long faces (tiles along Y; the خان هفتم trial's 'wall' waves, len 7 m)"""
+    sp = stone(hexc('#4a5568'), hexc('#252a38'), scale=2.6, seed=61, aoA=0.3, aoH=3.2, top=0.25, strata=0.3)
+    ip = ice('#bfe6f7', '#eefaff', '#6fb6dc', seed=9)
+    glow = crystal('#9fe8ff', '#3a8fc0', '#e8fbff', 0.25)
+    # three courses of staggered blocks (flat ends at y = ±2 so sections join seamlessly)
+    for course, widths in enumerate(([0.9, 1.0, 0.9, 0.9, 0.3], [0.45, 1.0, 0.9, 1.0, 0.65], [0.3, 0.9, 1.0, 0.9, 0.9])):
+        z0 = 0.05 + course * 1.05
+        y = -2.0
+        for i, w in enumerate(widths):
+            bm = bevel(lib.cube(), 0.03, 1)
+            h = 1.0 + (0.08 if i % 3 == 0 else 0.0)
+            T(bm, M(pos=(0.05 * (1 if course % 2 else -1), y + w / 2, z0 + h / 2), rot=(0, 0, 0), scale=(0.42, w - 0.04, h)))
+            P.paint(P.add(bm, name="block", sharp=50), sp)
+            y += w
+    # ice glaze on top
+    cap = bevel(lib.cube(), 0.05, 2); T(cap, M(pos=(0, 0, 3.3), scale=(0.5, 4.0, 0.16)))
+    P.paint(P.add(cap, name="glaze", sharp=50), ip)
+    # icicles hanging from the glaze on both long faces; frost crystals glowing faintly at the base
+    for side in (-1, 1):
+        for i in range(6):
+            y = -1.75 + i * 0.7 + (0.15 if side > 0 else 0.0)
+            L = 0.3 + 0.12 * (i % 3)
+            ic = lib.cone(0.06, 0.0, L, 6); T(ic, M(pos=(side * (0.3 + 0.02 * (i % 2)), y, 3.22 - L / 2), rot=(math.pi, 0, 0)))
+            P.paint(P.add(ic, name="icicle", sharp=60), ip)
+        for y in (-1.4, 0.3, 1.6):
+            cr = lib.ico(0.16, 0); T(cr, M(pos=(side * 0.3, y, 0.18), scale=(0.6, 1.0, 1.4)))
+            P.paint(P.add(cr, name="frost", sharp=20), glow, per_face=True)
+
+
 def ob_chariot():
     """full: war chariot — two big spoked wheels, a rounded body, two long shafts toward the player, a yoke"""
     wp = wood('#6e4726', '#2a1608', '#8a6a40', scale=5, seed=37, aoA=0.3, aoH=2.5)
@@ -1075,7 +1106,7 @@ MODELS = {
     'ob_sandblock': ob_sandblock, 'ob_drywell': ob_drywell, 'ob_lintel': ob_lintel, 'ob_obelisk': ob_obelisk,
     'ob_tailcoil': ob_tailcoil, 'ob_tailcoil_b': ob_tailcoil_b, 'ob_wingsweep': ob_wingsweep, 'ob_fallencolumn': ob_fallencolumn, 'ob_rockspire': ob_rockspire,
     'ob_cauldron': ob_cauldron, 'ob_giantmushroom': ob_giantmushroom, 'ob_veilframe': ob_veilframe, 'ob_crystalobelisk': ob_crystalobelisk,
-    'ob_fence': ob_fence, 'ob_cart': ob_cart, 'ob_spearrack': ob_spearrack, 'ob_bannergate': ob_bannergate, 'ob_warwall': ob_warwall, 'ob_chariot': ob_chariot,
+    'ob_fence': ob_fence, 'ob_cart': ob_cart, 'ob_spearrack': ob_spearrack, 'ob_bannergate': ob_bannergate, 'ob_warwall': ob_warwall, 'ob_icewall': ob_icewall, 'ob_chariot': ob_chariot,
     'ob_weaponrack': ob_weaponrack, 'ob_torchstand': ob_torchstand, 'ob_spearwall': ob_spearwall, 'ob_torchgate': ob_torchgate, 'ob_soldier': ob_soldier,
     'ob_millstone': ob_millstone, 'ob_iceblock': ob_iceblock, 'ob_iciclearch': ob_iciclearch, 'ob_stonebeam': ob_stonebeam, 'ob_icespire': ob_icespire,
 }

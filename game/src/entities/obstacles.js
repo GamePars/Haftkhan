@@ -81,17 +81,17 @@ export function buildObstacle(kind, zone, len = 2, variant = 0) {
   }
   // full
   u.height = 3.2; u.len = len || 2.0; u.halfW = 1.1;
-  if (zone === 4) {
-    const L = len || 2;
-    if (L > 4) { // war wall: 4 m sections tiled along the lane, scaled to the exact length
+  const L = len || 2;
+  if (L > 4) { // long walls (the trials' 'wall' waves): 4 m sections tiled along the lane, scaled to the exact length
+    const name = zone === 4 ? 'ob_warwall' : zone === 6 ? 'ob_icewall' : null;
+    if (name) {
       const n = Math.max(1, Math.round(L / 4)), sc = L / (n * 4);
-      for (let i = 0; i < n; i++) { const m = place(g, 'ob_warwall', 1); m.root.scale.set(1, 1, sc); m.root.position.z = -L / 2 + (i + 0.5) * 4 * sc; }
+      for (let i = 0; i < n; i++) { const m = place(g, name, 1); m.root.scale.set(1, 1, sc); m.root.position.z = -L / 2 + (i + 0.5) * 4 * sc; }
       u.len = L; u.halfW = 1.15;
-    } else {
-      place(g, 'ob_chariot'); u.len = 1.8;
+      return { group: g, u };
     }
-    return { group: g, u };
   }
+  if (zone === 4) { place(g, 'ob_chariot'); u.len = 1.8; return { group: g, u }; }
   const name = FULL[zone][0];
   const m = place(g, name);
   u.len = LEN[name] || 1.8;

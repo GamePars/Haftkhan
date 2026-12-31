@@ -17,7 +17,10 @@
     out.light[name] = [W.lit.sun, W.lit.hemi, W.lit.fill, f.near, f.far, W.mood, W.blend, W.zone].map((v) => +v.toFixed(2));
   };
   // keep the run inert while stepping: no deaths, no bosses, no khan advance (the game advances when zoneDist ≥ ZONE_LEN)
-  const keep = () => { G.graceT = 1e9; if (G.boss) G.boss = null; G.encounterDone = true; G.zoneDist = 0; };
+  // The game eases its speed back up toward the khan's base speed, so static shots pin it (the game's own easing
+  // would move things); ride/crossfade steps set freeSpeed = true.
+  let freeSpeed = false;
+  const keep = () => { G.graceT = 1e9; if (G.boss) G.boss = null; G.encounterDone = true; G.zoneDist = 0; G.powerDist = 1e6; if (!freeSpeed) G.speed = 0; };
   const step = (sec, fn) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { keep(); if (fn) fn(); G.t += 1 / 60; G.update(1 / 60); } };
   // hide everything that is not the world's (hero, slots, coins, bosses) → the world's own draw calls / triangles
   const isolate = () => { const hidden = []; G.scene.traverse((o) => { if ((o.isMesh || o.isSprite) && o.visible && !o.userData.hkWorld && !o.parent?.userData.hkWorld) { hidden.push(o); o.visible = false; } }); return () => hidden.forEach((o) => { o.visible = true; }); };
@@ -31,6 +34,7 @@
     // ---------- 1. every khan mid-ride (with traffic + coins) and renderer.info
     G.startRun('campaign', 0); G.selectBlessing(G.blessingOffer[0]);
     G.livesLeft = 99;
+    freeSpeed = true;
     for (let z = 0; z < 7; z++) {
       G.khan = z; G.encounterDone = true; W.setZone(z, true);
       for (const s of G.slots) G.clearSlot(s);
@@ -49,7 +53,7 @@
       G.renderer.info.autoReset = true;
       await snap(`khan${z + 1}-ride`);
     }
-    G.speed = 0; G.spawnDist = 1e6;
+    freeSpeed = false; G.speed = 0; G.spawnDist = 1e6;
     for (const c of G.coins) c.active = false;
     // ---------- 2. mountains / horizon per khan (camera looking far ahead)
     for (let z = 0; z < 7; z++) {
@@ -69,9 +73,9 @@
       for (let v = 0; v < 2; v++) {
         if (v === 1) for (const s of G.slots) G.clearSlot(s);
         const rnd = G.random; G.random = () => (v ? 0.9 : 0.1); // the game picks the model variant with its own RNG
-        G.spawnObstacle('low', 2, -9, { zone: z }); G.spawnObstacle('high', 1, -15, { zone: z }); G.spawnObstacle('full', 0, -21, { zone: z });
+        G.spawnObstacle('low', 2, -9, { zone: z }); G.spawnObstacle('high', 1, -15, { zone: z }); G.spawnObstacle('full', 0, -27, { zone: z });
         G.random = rnd;
-        hk.cam(8, 3.5, -8, -1, 1.5, -17, 55); step(0.05);
+        hk.cam(5.5, 5.2, -2.5, -0.8, 1.6, -17, 56); step(0.05);
         await snap(`zone${z + 1}-obstacles-v${v}`);
       }
       // far-readability: 60 m away, from the real chase camera
@@ -81,6 +85,11 @@
       await snap(`zone${z + 1}-obstacles-60m`);
     }
     hk.camOff();
+    { // the خان هفتم trial's guard wave: two lanes closed by 7 m ice walls
+      for (const s of G.slots) G.clearSlot(s);
+      G.spawnObstacle('wall', 0, -14, { zone: 6, len: 7 }); G.spawnObstacle('wall', 1, -14, { zone: 6, len: 7 });
+      hk.cam(4.5, 4.2, -3, -1, 1.5, -16, 56); step(0.05); await snap('zone7-icewall'); hk.camOff();
+    }
     // ---------- 4. pick-ups and coins
     {
       for (const p of G.pus) { p.active = false; p.group.visible = false; } // free the pool (rides may leave all 6 active)
@@ -116,9 +125,11 @@
     // ---------- 7. debris burst
     { hk.khan(0); for (const s of G.slots) G.clearSlot(s);
       hk.cam(3.5, 3.2, 2.5, 0, 1, -4, 50); step(0.05);
-      W.burst({ x: 0, y: 1.2, z: -4 }, 24, '#c8b090'); step(0.22); await snap('burst', true); hk.camOff(); }
+      W.burst({ x: 0, y: 1.2, z: -4 }, 24, '#c8b090'); step(0.22);
+      out.burst = { live: W.dData.filter((d) => d.life > 0).length, visible: W.debris.visible, inScene: W.debris.parent === G.scene, puffs: W.puffs.filter((q) => q.s.visible).length, state: G.state, speed: G.speed };
+      await snap('burst', true); hk.camOff(); }
     // ---------- 8. zone crossfade (khan 1 → khan 4, mid-blend and settled)
-    { hk.khan(0); step(0.5); G.khan = 3; W.setZone(3, false); step(1.6); await snap('crossfade-1to4-mid'); step(3); await snap('crossfade-1to4-end'); }
+    { hk.khan(0); step(0.5); freeSpeed = true; G.speed = 14; G.khan = 3; W.setZone(3, false); step(1.6); await snap('crossfade-1to4-mid'); step(3); await snap('crossfade-1to4-end'); freeSpeed = false; G.speed = 0; }
     // ---------- 9. menu
     G.toMenu(); step(1); await snap('menu');
     out.world = { ROAD_W: W.ROAD_W, decoTypes: W.types ? W.types() : null };

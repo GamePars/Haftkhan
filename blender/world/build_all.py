@@ -24,3 +24,4 @@ for mod in ("obstacles", "deco", "examples", "pickups"):
         except Exception:
             import traceback; traceback.print_exc(); print("FAILED", name)
 print("BUILD_ALL", json.dumps({"models": len(report), "tris": sum(v["tris"] for v in report.values()), "bytes": sum(v["bytes"] for v in report.values())}))
+import registry  # regenerate game/src/gfx/models.props.js (new models must be registered before the next build)
