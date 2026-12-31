@@ -1,7 +1,9 @@
 // Landscape (844×390) menu / meta screens screenshots. Run via hk_harness.py --w 844 --h 390 --shots-dir.
 (async () => {
   const G = game, U = UI; const shots = []; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const snap = async (name) => { G.renderer.render(G.scene, G.camera); await wait(650); await window.__snap(name); shots.push(name); }; // 650 ms: entrance animations need a couple of frames under software GL
+  // finish finite CSS animations (entrance states) so a capture never depends on the software renderer's frame rate
+  const settle = () => document.getAnimations().forEach((a) => { try { a.finish(); } catch (e) { /* infinite animations cannot finish */ } });
+  const snap = async (name) => { G.renderer.render(G.scene, G.camera); settle(); await wait(120); await window.__snap(name); shots.push(name); };
   const hide = (id) => document.getElementById(id).classList.add('hidden');
   const step = (sec) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { G.t += 1 / 60; G.update(1 / 60); } };
   localStorage.removeItem('hk_save'); G.store.load(); U.refreshMeta();

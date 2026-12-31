@@ -36,6 +36,7 @@ export const UI = {
     this.el = {};
     document.querySelectorAll('.ui[id], .ui [id]').forEach((e) => { this.el[e.id] = e; });
     this._last = {};
+    this._bootT0 = performance.now();
     this.injectIcons();
     HUD.init(game);
     this.bindStatic();
@@ -52,11 +53,13 @@ export const UI = {
       else el.outerHTML = svg.replace('class="ic', 'class="ic ' + (el.className || ''));
     });
   },
+  /** The game is ready: fade the splash (kept ≥ 700 ms so the brand is never a flash). */
   bootDone() {
     if (this._booted) return; this._booted = true;
     const s = this.el['boot-splash']; if (!s) return;
-    s.classList.add('out');
-    setTimeout(() => s.classList.add('hidden'), 360);
+    const fade = () => { s.classList.add('out'); setTimeout(() => s.classList.add('hidden'), 360); };
+    const left = 700 - (performance.now() - (this._bootT0 || 0));
+    if (left > 0) setTimeout(fade, left); else fade();
   },
   /** Settings that affect the whole document: digits, text scale (root), flash reduction, motion. */
   applyAccessibility() {
@@ -74,7 +77,8 @@ export const UI = {
     const a = this.game?.audio; if (!a) return;
     try { a.ensure(); if (typeof a.ui === 'function') a.ui(name); else a.play(name === 'error' ? 'fail' : name === 'success' || name === 'buy' ? 'power' : 'click'); } catch (e) { /* audio is optional */ }
   },
-  tap(el, fn, sound = 'click') { el.addEventListener('click', (e) => { e.stopPropagation(); this.sfx(sound); fn(e); }); },
+  /** Click binding: light haptic + UI sound, then the action. */
+  tap(el, fn, sound = 'click') { el.addEventListener('click', (e) => { e.stopPropagation(); try { this.game.platform.haptic(6); } catch (err) { /* optional */ } this.sfx(sound); fn(e); }); },
   setText(id, text) { const el = this.el[id]; if (el && this._last[id] !== text) { this._last[id] = text; el.textContent = text; } },
   show(id, on) { this.el[id]?.classList.toggle('hidden', !on); },
 
@@ -238,7 +242,7 @@ export const UI = {
       '<div class="md-rows">' +
       '<div class="md-row">' + icon('alert') + '<span><b>آزمون:</b> ' + esc(def.name) + '</span></div>' +
       '<div class="md-row">' + icon('zap') + '<span><b>مکانیک:</b> ' + esc(KHAN_MECHANICS[i]) + '</span></div>' +
-      '<div class="md-row">' + icon('flag') + '<span><b>شرط فتح:</b></span></div>' +
+      '<div class="md-row">' + icon('flag') + '<span><b>شرط فتح:</b> ' + esc(def.win) + '</span></div>' +
       '</div>' +
       '<div class="md-phases">' + def.phases.map((p, k) => '<span class="chip ' + (k === 0 ? 'gold' : 'slate') + '">' + n(k + 1) + ' · ' + esc(p.label) + '</span>').join('') + '</div>' +
       '<div class="md-lore">' + esc(z.lore) + '</div>' +
@@ -284,7 +288,7 @@ export const UI = {
       '<span class="b-pick">' + icon('check', 's') + 'انتخاب</span></button>'
     ).join('');
     this.el['blessing-modal'].classList.remove('hidden');
-    if (mid) HUD.setVisible(false);
+    HUD.setVisible(false); // the choice is always a clean overlay (restored by showScreen('none') after a pick)
   },
   hideBlessingChoice() { this.el['blessing-modal'].classList.add('hidden'); if (this.game.state === 'running') HUD.setVisible(true); },
 
