@@ -3,12 +3,11 @@
 import * as THREE from 'three';
 import { World } from '../world/world.js';
 import { ZONES, ZONE_LEN, ENC_LEN, KHANS } from '../world/zones.js';
-import { buildHero, animateHero, HERO_TOP_STAND, HERO_TOP_DUCK } from '../entities/hero.js';
-import { buildDiv, animateDiv, buildSimorgh, animateSimorgh, buildSheep, animateSheep } from '../entities/actors.js';
+import { buildHero, animateHero, HERO_TOP_STAND, HERO_TOP_DUCK, setHeroSkin } from '../entities/hero.js';
+import { buildDiv, animateDiv, buildSimorgh, animateSimorgh, buildSheep, animateSheep, buildSoldier, animateSoldier } from '../entities/actors.js';
 import { buildObstacle, buildPowerup, buildDrop, coinGeometry, COIN_MATERIAL } from '../entities/obstacles.js';
 import { buildLion, animateLion, buildDragon, animateDragon, buildWitch, animateWitch, buildOlad, animateOlad, buildArjang, animateArjang } from '../entities/bosses.js';
 import { toon, geo, sprite, mesh } from '../gfx/materials.js';
-import Tex from '../gfx/textures.js';
 import { Spawner, LANES, SPAWN_Z, predictedHeroY } from './spawner.js';
 import { upgradeValue, applyRunMetrics, checkAchievements, khanLabel, recordRunCompletion, claimRunFinalization, UPGRADES, applyCampaignResult, deathCause, suggestNext } from './progression.js';
 import { COMBO_WINDOW_SECONDS, createComboState, registerComboAction, tickCombo, rollBlessingOffer, createSeededRandom, getBlessing, getRakhshSkill, combineEffects, addBondXp } from './run-systems.js';
@@ -791,7 +790,7 @@ export class Game {
       if (!s.active) continue;
       s.z += (this.speed + s.vz) * dt;
       s.group.position.z = s.z;
-      if (s.tick) s.tick(this.t);
+      if (s.tick) s.tick(this.t, dt);
       if (s.legs) { s.legs[0].rotation.x = Math.sin(this.t * 14) * 0.7; s.legs[1].rotation.x = -Math.sin(this.t * 14) * 0.7; }
       if (s.ghost) { const k = clamp((s.z + 10) / 12, 0, 1); const flick = 0.55 + Math.sin(this.t * 16 + s.z) * 0.18; s.group.traverse((o) => { if (o.isMesh && o.material && o.material.opacity !== undefined && o.userData.ghost) o.material.opacity = flick * (1 - k); }); s.group.visible = k < 0.98; }
       if (s.revealT > 0) { s.revealT -= dt; if (s.marker) s.marker.material.opacity = Math.min(1, s.revealT * 2); if (s.revealT <= 0 && s.marker) s.marker.visible = false; }
@@ -1003,16 +1002,17 @@ export class Game {
     if (kind === 'ghost') { ghost = true; k = o.ghostKind || 'full'; }
     const group = new THREE.Group(); let u, legs = null;
     if (kind === 'charger' && o.model === 'lion') { const L = buildLion(); group.add(L.group); u = { len: 1.8, halfW: 0.9, height: 3.2 }; legs = L.legs; }
-    else if (kind === 'charger' && o.model === 'arjang') { const b = buildObstacle('full', 5, 2); b.group.scale.setScalar(1.35); group.add(b.group); u = { len: 2, halfW: 1.3, height: 3.6 }; }
+    else if (kind === 'charger' && o.model === 'soldier') { const S = buildSoldier(); group.add(S.group); u = { len: 1.8, halfW: 0.9, height: 3.2, tick: (t, dt) => animateSoldier(S, dt, { run: true }) }; }
+    else if (kind === 'charger' && o.model === 'arjang') { const A = buildArjang(); group.add(A.group); u = { len: 2, halfW: 1.3, height: 3.6, tick: (t, dt) => animateArjang(A, dt, { run: true }) }; }
     else if (kind === 'charger') { const b = buildObstacle('full', 5, 2); group.add(b.group); u = b.u; }
-    else if (kind === 'pounce') { const L = buildLion(); L.group.rotation.x = -0.5; L.group.position.y = 0.9; group.add(L.group); u = { len: 2.6, halfW: 1.0, height: 3.2 }; legs = L.legs; }
+    else if (kind === 'pounce') { const L = buildLion(); L.group.rotation.x = 0.5; L.group.position.y = 0.9; group.add(L.group); u = { len: 2.6, halfW: 1.0, height: 3.2 }; legs = L.legs; } // the lion faces +Z: positive pitch = nose-down pounce
     else if (kind === 'finale') { u = this.buildFinale(group); }
     else if (kind === 'fire') u = this.buildFire(group);
     else if (kind === 'boulder') u = this.buildBoulder(group);
     else if (kind === 'lassoLow' || kind === 'lassoHigh') { u = this.buildLasso(group, kind === 'lassoHigh'); lane = 1; }
     else if (kind === 'ghost') {
       const b = buildObstacle(k, zone, 2, 0); group.add(b.group); u = b.u;
-      group.traverse((m) => { if (m.isMesh && !m.userData.noOutline) { m.material = m.material.clone(); m.material.userData.owned = true; m.material.transparent = true; m.material.opacity = 0.7; m.material.emissive = new THREE.Color('#c060ff'); m.material.emissiveIntensity = 0.7; m.material.depthWrite = false; m.userData.ghost = true; m.castShadow = false; } else if (m.userData.noOutline) m.visible = false; });
+      group.traverse((m) => { if (m.isMesh && !m.userData.noOutline) { m.material = m.material.clone(); m.material.userData.owned = true; m.material.transparent = true; m.material.opacity = 0.7; if (m.material.emissive !== undefined) { m.material.emissive = new THREE.Color('#c060ff'); m.material.emissiveIntensity = 0.7; } m.material.depthWrite = false; m.userData.ghost = true; m.castShadow = false; } else if (m.userData.noOutline) m.visible = false; }); // basic/sprite materials have no emissive uniform: guarded above (2.1 crashed on the veil ghost)
     }
     else { const b = buildObstacle(k, zone, len, Math.floor(this.random() * 2)); group.add(b.group); u = b.u; }
     this.clearSlot(s);
@@ -1147,13 +1147,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ skins
-  applySkin() {
-    const skin = this.store.data.skins.active;
-    const H = this.hero;
-    const leo = Tex.leopard();
-    const tint = skin === 'gold' ? '#ffe9a8' : skin === 'simorgh' ? '#b8fff0' : '#ffffff';
-    H.torso.children.forEach((c) => { if (c.isMesh && c.material && c.material.map === leo) c.material.color.set(tint); });
-  }
+  applySkin() { if (this.hero) setHeroSkin(this.hero, this.store.data.skins.active || 'classic'); }
 }
 
 /** combineInto: merge a blessing's effect into an existing bag (same rules as combineEffects). */
