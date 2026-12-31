@@ -8,9 +8,9 @@ toon shader (rim + sun specular).
 ## Pipeline
 ```
 blender --background --factory-startup --python-exit-code 1 --python blender/world/build_all.py -- [filter]
-python3 blender/world/registry.py          # regenerates game/src/gfx/models.props.js (import + register)
+  → builds, regenerates game/src/gfx/models.props.js (import + register) and prints BUILD_ALL {models, tris, bytes}
+python3 blender/world/registry.py          # registry only (after adding/removing a GLB by hand)
 python3 scripts/preview_glb.py --glb game/src/assets/models/props/<m>.glb --glb ... --views front,back,game,side --start-server --out /tmp/world-prev
-python3 blender/world/build_all.py            # (inside Blender) → BUILD_ALL {models, tris, bytes} budget line
 ```
 Filters are substrings: `... build_all.py -- lintel sandblock` rebuilds only the matching models.
 Headless rendering also works here (Workbench/Cycles, see `work/tools/mesa-egl`), but the in-engine preview is the judge.
@@ -19,7 +19,7 @@ Headless rendering also works here (Workbench/Cycles, see `work/tools/mesa-egl`)
 | file | contents |
 |---|---|
 | `lib.py` | toolkit: bmesh primitives (`cube/cone/cyl/sphere/ico/torus/lathe/tube/strip/polygon/rock/blob`), `bevel`, `jitter`, transforms `M/T`, `P.add` (register + smooth/sharp shading), `P.paint` (per-vertex colours, averaged normal), painters (`p_uniform/p_gradient/p_noise/p_bark/p_rings/p_strata/p_brick/p_checker`, `ao`, `top_light`, `darken`, `lighten`), colours (`hexc` sRGB→linear, `mix`, `shade`, `em` HDR emissive), armature helpers (`armature`, `skin`), `finish` (join, bake, export) |
-| `obstacles.py` | the 33 obstacles of the seven khans (`ob_*.glb`), 2 rigged (banner gate, div soldier) |
+| `obstacles.py` | the 34 obstacles of the seven khans (`ob_*.glb`), 2 rigged (banner gate, div soldier); `ob_warwall` / `ob_icewall` are 4 m sections the game tiles for the trials' long 'wall' waves |
 | `deco.py` | set dressing (`de_*.glb`): trees, rocks, ruins, camp, gate, curb, near-road plants |
 | `obstacles.py` helpers | painters (`stone/sandstone/brick/wood/iron/cloth/leafy/ice/crystal`), `posts/beam/rod/slab/blob_at`, `star_pts` (شمسه inlays), `cloth_grid`, `wheel`, `banner_rig`, `soldier_rig` |
 | `examples.py` | the exemplar recipe (`de_column`) + module pattern |
