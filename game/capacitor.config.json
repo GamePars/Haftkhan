@@ -1,0 +1,8 @@
+{
+  "appId": "ir.haftkhan.app",
+  "appName": "هفت‌خان",
+  "webDir": "dist",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false },
+  "plugins": { "SplashScreen": { "backgroundColor": "#0f1536", "launchShowDuration": 800 } }
+}

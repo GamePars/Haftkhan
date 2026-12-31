@@ -1,0 +1,1103 @@
+// Main game loop and rules. Rendering-free rules live in ./boss-rules.js, ./run-systems.js, ./spawner.js and
+// ./progression.js; this file wires them to the world, input, UI and platform.
+import * as THREE from 'three';
+import { World } from '../world/world.js';
+import { ZONES, ZONE_LEN, ENC_LEN, KHANS } from '../world/zones.js';
+import { buildHero, animateHero, HERO_TOP_STAND, HERO_TOP_DUCK } from '../entities/hero.js';
+import { buildDiv, animateDiv, buildSimorgh, animateSimorgh, buildSheep, animateSheep } from '../entities/actors.js';
+import { buildObstacle, buildPowerup } from '../entities/obstacles.js';
+import { buildLion, animateLion, buildDragon, animateDragon, buildWitch, animateWitch, buildOlad, animateOlad, buildArjang, animateArjang } from '../entities/bosses.js';
+import { toon, geo, sprite, mesh } from '../gfx/materials.js';
+import Tex from '../gfx/textures.js';
+import { Spawner, LANES, SPAWN_Z, predictedHeroY } from './spawner.js';
+import { upgradeValue, applyRunMetrics, checkAchievements, khanLabel, recordRunCompletion, claimRunFinalization, UPGRADES, applyCampaignResult, deathCause, suggestNext } from './progression.js';
+import { createComboState, registerComboAction, tickCombo, rollBlessingOffer, createSeededRandom, getBlessing, getRakhshSkill, combineEffects, addBondXp } from './run-systems.js';
+import { createEncounter, tickEncounter, progressEncounter, openWindow, consumeWindow, ENCOUNTER_DEFS } from './boss-rules.js';
+import { directorFor } from './encounters.js';
+import { clamp, faNum } from '../core/util.js';
+import { Store, SAVE_VERSION } from '../core/storage.js';
+import { AudioEngine } from '../core/audio.js';
+import { UI } from '../ui/ui.js';
+import { HUD } from '../ui/hud.js';
+import { Platform } from '../platform/platform.js';
+import { APP_VERSION } from '../config.js';
+
+const HERO_HALF_W = 0.5, HERO_HALF_D = 0.75;
+const JUMP_V = 10.6, G_UP = 26, G_DOWN = 34;
+const FLY_Y = 5.5, DESCENT = 1.4;
+const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _m = new THREE.Matrix4();
+const CAUSE_BY_ZONE = ['lion', 'thirst', 'dragon', 'witch', 'olad', 'arjang', 'div'];
+const BESTIARY_BY_ZONE = ['lion', 'mirage', 'dragon', 'witch', 'olad', 'arjang', 'div'];
+
+export class Game {
+  constructor() {
+    this.store = new Store();
+    const s = this.store.data.settings;
+    this.platform = new Platform();
+    this.canvas = document.getElementById('c');
+    this.isMobile = (navigator.maxTouchPoints || 0) > 0 && Math.min(innerWidth, innerHeight) < 900;
+    this.quality = s.quality === 'auto' ? (this.isMobile ? 'medium' : 'high') : s.quality;
+    this.reducedMotion = s.reducedMotion;
+
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: this.quality !== 'low', powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.quality === 'high' ? 2 : 1.5));
+    this.renderer.setSize(innerWidth, innerHeight);
+    this.renderer.shadowMap.enabled = this.quality !== 'low';
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1500);
+    this.camPos = new THREE.Vector3(0, 5.3, 8.6); this.camLook = new THREE.Vector3(0, 0.9, -14); this.fov = 60;
+    this.world = new World(this.scene, this.quality);
+    this.audio = new AudioEngine(s);
+
+    this.hero = buildHero(); this.scene.add(this.hero.group);
+    this.div = buildDiv(); this.div.group.position.set(0, 0, 16); this.scene.add(this.div.group);
+    this.simorgh = buildSimorgh(); this.simorgh.group.visible = false; this.simorgh.group.scale.setScalar(0.72); this.scene.add(this.simorgh.group);
+    this.sheep = buildSheep(); this.sheep.group.visible = false; this.scene.add(this.sheep.group);
+    // lasso rope (khan 5 capture) — a thin line from the hero's hand toward Olad
+    this.rope = new THREE.Mesh(geo('cyl', 0.04, 0.04, 1, 6), toon('#d9c9a0', { hard: true })); this.rope.visible = false; this.scene.add(this.rope);
+
+    // coins
+    this.coinMesh = new THREE.InstancedMesh(geo('cyl', 0.36, 0.36, 0.09, 18), toon('#ffffff', { map: Tex.coin(), em: '#8a6a10', ei: 0.35 }), 260);
+    this.coinMesh.frustumCulled = false; this.coinMesh.castShadow = false;
+    this.scene.add(this.coinMesh);
+    this.coins = []; for (let i = 0; i < 260; i++) this.coins.push({ active: false, x: 0, y: 1, z: 0, base: 1 });
+
+    // water orbs (خان دوم) — real drops
+    this.waterMesh = new THREE.InstancedMesh(geo('sph', 0.42, 14, 12), toon('#4fc3f7', { em: '#1e88e5', ei: 0.9, hard: true }), 12);
+    this.waterMesh.frustumCulled = false; this.waterMesh.castShadow = false; this.scene.add(this.waterMesh);
+    this.waters = []; for (let i = 0; i < 12; i++) this.waters.push({ active: false, x: 0, z: 0, mirage: false });
+    // mirages (سراب) — paler, wobbling
+    this.mirageMesh = new THREE.InstancedMesh(geo('sph', 0.42, 14, 12), toon('#bfefff', { em: '#e0a0ff', ei: 0.6, hard: true, trans: true, op: 0.75 }), 8);
+    this.mirageMesh.frustumCulled = false; this.mirageMesh.castShadow = false; this.scene.add(this.mirageMesh);
+
+    // obstacle slots
+    this.slots = [];
+    for (let i = 0; i < 48; i++) { const g = new THREE.Group(); g.visible = false; this.scene.add(g); this.slots.push({ group: g, active: false }); }
+    this.pus = [];
+    for (let i = 0; i < 6; i++) { const g = new THREE.Group(); g.visible = false; this.scene.add(g); this.pus.push({ group: g, active: false, type: '', inner: null, z: 0, x: 0 }); }
+
+    // boss actors (lazy)
+    this.actors = {};
+    this.actor = (k) => { if (!this.actors[k]) { this.actors[k] = { lion: buildLion, dragon: buildDragon, witch: buildWitch, olad: buildOlad, arjang: buildArjang }[k](); this.actors[k].group.visible = false; this.scene.add(this.actors[k].group); } return this.actors[k]; };
+
+    this.spawner = new Spawner();
+    this.state = 'menu';
+    this.mode = 'campaign'; this.startKhan = 0;
+    this.t = 0; this.last = performance.now();
+    this.resetRun();
+    this.speed = 6;
+    this.applySkin();
+    UI.init(this);
+    UI.showScreen('menu');
+    UI.refreshMeta();
+    this.bindInput();
+    this.bindBackButton();
+    addEventListener('resize', () => this.onResize());
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'running') this.pause(); if (document.hidden && this.state === 'blessingSelect') this.store.save(); });
+    addEventListener('pagehide', () => { if (this.state === 'over' && !this.run.finalized) this.finalizeRun(); this.store.save(); });
+    this.platform.event('app_open', { version: APP_VERSION, save: SAVE_VERSION, mode: this.platform.rewardedMode });
+    // warm up shader compilation to avoid a first-frame hitch
+    this.renderer.compile(this.scene, this.camera);
+    requestAnimationFrame((now) => this.loop(now));
+  }
+
+  onResize() {
+    this.renderer.setSize(innerWidth, innerHeight);
+    this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
+  }
+
+  // ------------------------------------------------------------------ run lifecycle
+  resetRun() {
+    this.dist = 0; this.speed = 0; this.coinsRun = 0; this.bonus = 0;
+    this.lane = 1; this.prevLane = 1; this.x = 0; this.y = 0; this.vy = 0; this.grounded = true;
+    this.duckT = 0; this.duckAmt = 0; this.jumpBuf = 0; this.duckQueued = false;
+    this.invT = 0; this.graceT = 0; this.magnet = 0; this.fly = 0; this.descending = false;
+    this.stumbleT = 0; this.shake = 0; this.divMode = 'far'; this.divT = 0; this.divZ = 16; this.divSide = 1.9;
+    this.spawnDist = 26; this.powerDist = 200; this.runT = 0; this.dieT = 0; this.hintsT = 8;
+    this.livesLeft = upgradeValue(this.store.data, 'life'); this.usedRevive = false;
+    this.coinMul = upgradeValue(this.store.data, 'coinmul');
+    this.run = { coins: 0, jumps: 0, ducks: 0, powerups: 0, smashed: 0, feathers: 0, bosses: [0, 0, 0, 0, 0, 0, 0], victories: 0, khan: 0, finalized: false };
+    this.actions = { jumps: 0, ducks: 0, dodges: 0, counters: 0, perfects: 0 };
+    this.runId = ''; this.runSeed = 0; this.blessingOffer = []; this.blessings = []; this.midRun = false; this.effects = {};
+    this.combo = createComboState(); this.guardCharges = 0; this.warningSeconds = 0; this.comboWindowBonus = 0; this.thirstResistance = 0; this.freeRevives = 0;
+    this.boss = null; this.director = null; this.encounterDone = false; this.encounterFailed = false; this.finalePending = false;
+    this.thirst = 100; this.thirstActive = false; this.victoryT = 0; this.won = false; this.completed = false;
+    this.khan = -1; this.zoneDist = 0; this.lap = 0; this.deathCause = 'obstacle'; this.summary = null;
+    this.reactT = 0; this.reactKind = ''; this.ropeT = 0; this.hintT = 0;
+    for (const s of this.slots) { this.clearSlot(s); }
+    for (const c of this.coins) c.active = false;
+    for (const w of this.waters) w.active = false;
+    for (const p of this.pus) { p.active = false; p.group.visible = false; p.finale = false; }
+    for (const k in this.actors) this.actors[k].group.visible = false;
+    this.spawner.reset();
+    this.hero.group.rotation.set(0, 0, 0); this.hero.group.position.set(0, 0, 0);
+    this.simorgh.group.visible = false; this.sheep.group.visible = false; this.rope.visible = false;
+    this.div.group.position.set(0, 0, 16); this.div.group.rotation.set(0, 0, 0);
+    this.world.setMood('normal'); this.world.setZone(this.startKhan || 0, true);
+  }
+
+  /** Begin a run. `mode`: 'campaign' (from a checkpoint khan) or 'endless'. The blessing choice follows. */
+  startRun(mode = this.mode || 'campaign', startKhan = 0) {
+    if (['running', 'paused', 'over', 'dying', 'reviving'].includes(this.state)) this.finalizeRun();
+    this.mode = mode === 'endless' ? 'endless' : 'campaign';
+    this.startKhan = this.mode === 'campaign' ? clamp(startKhan | 0, 0, 6) : 0;
+    this.resetRun();
+    this.runSeed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    this.random = createSeededRandom(this.runSeed);
+    this.runId = globalThis.crypto?.randomUUID?.() || `${this.runSeed.toString(36)}-${Date.now().toString(36)}`;
+    this.blessingOffer = rollBlessingOffer(this.runSeed, 3);
+    this.midRun = false;
+    this.state = 'blessingSelect';
+    UI.showScreen('none');
+    UI.showBlessingChoice(this.blessingOffer, { midRun: false });
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+
+  /** Leave the initial blessing choice without starting. */
+  cancelBlessing() {
+    if (this.state !== 'blessingSelect' || this.midRun) return false;
+    this.resetRun(); this.state = 'menu'; this.speed = 6; UI.hideBlessingChoice(); UI.refreshMeta(); UI.showScreen('menu');
+    return true;
+  }
+
+  recomputeEffects() {
+    const bond = this.store.data.rakhsh?.bond || 0;
+    const skill = getRakhshSkill(this.store.data.rakhsh?.activeSkill, bond);
+    this.activeRakhshSkill = skill.id;
+    const eff = combineEffects(null, skill);
+    for (const id of this.blessings) combineInto(eff, getBlessing(id));
+    this.effects = eff;
+    this.guardCharges = eff.guardCharges; this.freeRevives = Math.max(this.freeRevives, eff.freeRevive);
+    this.warningSeconds = eff.warningSeconds; this.comboWindowBonus = eff.comboWindow; this.thirstResistance = eff.thirstResistance;
+    this.coinMul = upgradeValue(this.store.data, 'coinmul') * eff.coinMultiplier;
+    return eff;
+  }
+
+  selectBlessing(id) {
+    if (this.state !== 'blessingSelect' || !this.blessingOffer.includes(id)) return false;
+    const blessing = getBlessing(id);
+    if (!blessing) return false;
+    this.blessings.push(blessing.id);
+    this.recomputeEffects();
+    UI.hideBlessingChoice();
+    if (this.midRun) {
+      this.midRun = false; this.state = 'running'; UI.showScreen('none');
+      UI.toast('برکت تازه: ' + blessing.name); this.audio.resume();
+      this.platform.event('blessing_pick', { id, midRun: true, khan: this.khan });
+      return true;
+    }
+    this.state = 'running';
+    if (this.khan < 0) { this.khan = this.startKhan; this.enterKhan(); }
+    UI.showScreen('none'); HUD.hintsFade(false);
+    this.audio.ensure(); this.audio.startMusic(); this.audio.resume();
+    const hs = upgradeValue(this.store.data, 'headstart');
+    if (hs > 3) { this.invT = hs; UI.toast('تیزش تاخت!'); }
+    this.divMode = 'near'; this.divT = 2.2;
+    this.platform.event('run_start', { runId: this.runId, seed: this.runSeed, mode: this.mode, startKhan: this.startKhan, blessing: id, rakhshSkill: this.activeRakhshSkill, headstart: hs > 3 });
+    UI.toast('برکت سفر: ' + blessing.name);
+    return true;
+  }
+
+  /** Mid-run roguelite pick: offered after a khan is cleared (PRD §18). */
+  offerMidRunBlessing() {
+    if (this.blessings.length >= 4 || this.state !== 'running') return false;
+    const seed = (this.runSeed ^ (this.khan * 2654435761) ^ (this.blessings.length * 40503)) >>> 0;
+    this.blessingOffer = rollBlessingOffer(seed, 3, this.blessings);
+    if (!this.blessingOffer.length) return false;
+    this.midRun = true; this.state = 'blessingSelect';
+    UI.showBlessingChoice(this.blessingOffer, { midRun: true, khan: this.khan });
+    this.platform.event('blessing_offer', { khan: this.khan, count: this.blessings.length + 1 });
+    return true;
+  }
+
+  addComboAction(action) {
+    const result = registerComboAction(this.combo, action, this.comboWindowBonus);
+    if (!result.accepted) return;
+    this.bonus += result.points;
+    if (action === 'counter') this.actions.counters++;
+    this.actions.perfects++;
+    UI.combo(this.combo);
+    this.platform.event('combo_action', { action, count: result.count, multiplier: result.multiplier });
+  }
+
+  progressBoss(event) {
+    const b = this.boss; if (!b) return false;
+    if (!progressEncounter(b, event)) return false;
+    const comboAction = event === 'water_collected' ? 'water' : event === 'true_illusion' ? 'reveal' : event === 'lasso_evaded' ? 'lasso' : (event === 'finale_strike' || event === 'clean_counter' || event === 'fatigue_strike' || event === 'timed_aid' || event === 'lasso_capture') ? 'counter' : 'dodge';
+    this.addComboAction(comboAction);
+    if (comboAction === 'dodge') this.actions.dodges++;
+    this.platform.event('boss_objective', { zone: b.zone, event, progress: b.progress, phase: b.phaseIndex });
+    if (b.status === 'completed') this.winEncounter();
+    else UI.bossBar(b, this);
+    return true;
+  }
+
+  pause() { if (this.state !== 'running') return; this.state = 'paused'; UI.showPause(); UI.showScreen('pause'); this.audio.suspend(); this.platform.event('run_pause', { dist: Math.floor(this.dist) }); }
+  resume() { if (this.state !== 'paused') return; this.state = 'running'; UI.showScreen('none'); this.audio.resume(); this.platform.event('run_resume', { dist: Math.floor(this.dist) }); }
+  toMenu() {
+    if (['running', 'paused', 'dying', 'reviving'].includes(this.state)) { this.deathCause = 'quit'; this.finalizeRun(); }
+    else if (this.state === 'over') this.finalizeRun();
+    if (this.state === 'blessingSelect') { UI.hideBlessingChoice(); }
+    this.midRun = false; this.startKhan = 0; this.resetRun(); this.state = 'menu'; this.speed = 6; UI.refreshMeta(); UI.showScreen('menu'); this.audio.resume();
+  }
+
+  score() { return Math.floor(this.dist) + this.coinsRun * 5 + this.bonus; }
+  baseSpeed() { return 14 + 13 * (1 - Math.exp(-this.dist / 1500)) + this.lap * 2.5; }
+  gap() { return clamp(this.speed * 0.85, 14, 30); }
+
+  // ------------------------------------------------------------------ input
+  bindInput() {
+    addEventListener('keydown', (e) => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      switch (e.code) {
+        case 'ArrowLeft': case 'KeyA': this.left(); break;
+        case 'ArrowRight': case 'KeyD': this.right(); break;
+        case 'ArrowUp': case 'KeyW': case 'Space': this.jump(); break;
+        case 'ArrowDown': case 'KeyS': this.duck(); break;
+        case 'KeyF': this.tap(); break;
+        case 'KeyP': case 'Escape': if (this.state === 'running') this.pause(); else if (this.state === 'paused') this.resume(); break;
+        case 'Enter': if (this.state === 'menu' || this.state === 'over') this.startRun(); break;
+      }
+    });
+    const c = this.canvas; let sx = 0, sy = 0, st = 0, moved = false;
+    const threshold = () => ({ low: 44, normal: 26, high: 16 }[this.store.data.settings.swipeSens] || 26);
+    c.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; sx = t.clientX; sy = t.clientY; st = performance.now(); moved = false; }, { passive: true });
+    c.addEventListener('touchmove', (e) => {
+      if (moved) return;
+      const t = e.changedTouches[0]; const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < threshold()) return;
+      moved = true; this.swipe(dx, dy);
+    }, { passive: true });
+    c.addEventListener('touchend', (e) => {
+      if (moved) return;
+      const t = e.changedTouches[0]; const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < threshold() - 4) { if (performance.now() - st < 300) this.tap(); return; }
+      this.swipe(dx, dy);
+    }, { passive: true });
+  }
+  bindBackButton() {
+    // Android hardware back: close overlays, pause a run, otherwise leave the app (Capacitor App plugin).
+    const listen = () => {
+      const App = window.Capacitor?.Plugins?.App;
+      if (!App || !App.addListener) return;
+      App.addListener('backButton', () => {
+        if (!document.getElementById('screen-meta').classList.contains('hidden')) { document.querySelector('[data-close]')?.click(); return; }
+        if (!document.getElementById('modal-daily').classList.contains('hidden')) { document.getElementById('btn-daily-close').click(); return; }
+        if (this.state === 'blessingSelect') { this.cancelBlessing(); return; }
+        if (this.state === 'running') { this.pause(); return; }
+        if (this.state === 'paused') { this.resume(); return; }
+        if (this.state === 'over') { this.toMenu(); return; }
+        App.exitApp();
+      });
+    };
+    if (this.platform.caps) this.platform.ready.then(listen).catch(() => {}); else listen();
+  }
+  /** A tap is the encounter's "action" input (counter / aid / capture / reveal / finale). It only jumps outside trials. */
+  tap() {
+    if (this.state !== 'running') return false;
+    if (this.boss && this.director?.onTap) { if (this.director.onTap(this, this.boss)) return true; }
+    if (this.boss) {
+      const target = this.slots.find((s) => s.active && s.timed && s.z > -22 && s.z <= 1.5);
+      if (target && this.boss.windows[target.timed] > 0 && consumeWindow(this.boss, target.timed)) {
+        this.hideWindowPrompt(); this.timedStrike(target, target.timed); return true;
+      }
+      if ([2, 3, 4, 5, 6].includes(this.boss.zone)) return true; // taps are reserved for the trial's mechanic
+    }
+    if (this.store.data.settings.tapJump !== false) { this.jump(); return true; }
+    return false;
+  }
+  swipe(dx, dy) {
+    if (Math.abs(dx) > Math.abs(dy)) { if (dx > 0) this.right(); else this.left(); }
+    else if (dy < 0) this.jump(); else this.duck();
+  }
+  left() { if (this.state !== 'running' || this.lane <= 0) return; this.prevLane = this.lane; this.lane--; this.audio.play('lane'); this.platform.haptic(8); }
+  right() { if (this.state !== 'running' || this.lane >= 2) return; this.prevLane = this.lane; this.lane++; this.audio.play('lane'); this.platform.haptic(8); }
+  jump() {
+    if (this.state !== 'running' || this.fly > 0 || this.descending) return;
+    if (this.grounded && this.y <= 0.01) { this.vy = JUMP_V * (1 + (this.effects.jumpBonus || 0)); this.grounded = false; this.duckT = 0; this.duckQueued = false; this.audio.play('jump'); this.run.jumps++; this.actions.jumps++; this.platform.haptic(10); }
+    else this.jumpBuf = 0.14;
+  }
+  duck() {
+    if (this.state !== 'running' || this.fly > 0) return;
+    if (!this.grounded && !this.descending) { this.vy = Math.min(this.vy, -18); this.duckQueued = true; }
+    else if (this.duckT <= 0) { this.duckT = 0.9; this.audio.play('duck'); this.run.ducks++; this.actions.ducks++; this.platform.haptic(6); }
+    else this.duckT = Math.max(this.duckT, 0.6);
+  }
+
+  // ------------------------------------------------------------------ loop
+  loop(now) {
+    requestAnimationFrame((n) => this.loop(n));
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000));
+    this.last = now;
+    this.t += dt;
+    try { this.update(dt); this.renderer.render(this.scene, this.camera); }
+    catch (e) { console.error(e); this.fatalGuard(e); }
+  }
+  /** A thrown error inside update must not leave the player stuck in a broken run (PRD §31). */
+  fatalGuard(e) {
+    if (this._fatalCount === undefined) this._fatalCount = 0;
+    if (++this._fatalCount < 5) return;
+    this._fatalCount = 0;
+    try { if (['running', 'paused', 'dying', 'reviving'].includes(this.state)) { this.state = 'over'; this.finalizeRun(); UI.toast('خطایی رخ داد؛ سفر ذخیره شد.'); } } catch (err) { console.error(err); }
+  }
+
+  update(dt) {
+    if (this.state === 'running') this.updateRunning(dt);
+    else if (this.state === 'menu' || this.state === 'over' || this.state === 'paused' || this.state === 'blessingSelect') {
+      if (this.state === 'menu') { this.speed = 6; this.dist += this.speed * dt; }
+      else if (this.state === 'over') this.speed += (0 - this.speed) * Math.min(1, dt * 3);
+      this.world.update(dt, this.state === 'paused' || this.state === 'blessingSelect' ? 0 : this.speed, this.dist, this.t, this.camPos);
+      this.moveStuff(dt);
+    } else if (this.state === 'dying' || this.state === 'reviving') this.updateDying(dt);
+    else if (this.state === 'victory') this.updateVictory(dt);
+    this.animateActors(dt);
+    this.updateCamera(dt);
+  }
+
+  updateRunning(dt) {
+    this.runT += dt;
+    tickCombo(this.combo, dt); UI.combo(this.combo);
+    this.hintsT -= dt; if (this.hintsT < 0) HUD.hintsFade(true);
+    const inTrial = !!this.boss;
+    const target = this.baseSpeed() * (this.invT > 0 ? 1.3 : 1) * (inTrial ? 0.92 : 1);
+    this.speed += (target - this.speed) * Math.min(1, dt * (this.runT < 1.5 ? 1.4 : 0.9));
+    this.dist += this.speed * dt;
+    this.zoneDist += this.speed * dt;
+    this.stumbleT = Math.max(0, this.stumbleT - dt);
+    this.invT = Math.max(0, this.invT - dt); this.graceT = Math.max(0, this.graceT - dt); this.magnet = Math.max(0, this.magnet - dt);
+    this.reactT = Math.max(0, this.reactT - dt); this.ropeT = Math.max(0, this.ropeT - dt); this.hintT = Math.max(0, this.hintT - dt);
+    if (this.rope) { this.rope.visible = this.ropeT > 0; if (this.rope.visible) { const a = this.actor('olad'); const k = 1 - this.ropeT / 0.6; const from = new THREE.Vector3(this.x + 0.6, 2.4, 0), to = a.group.position.clone().add(new THREE.Vector3(0, 2, 0)); const mid = from.clone().lerp(to, k); const len = from.distanceTo(mid) || 0.01; this.rope.position.copy(mid); this.rope.scale.set(1, len, 1); this.rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mid.clone().sub(from).normalize()); } }
+
+    // lane
+    this.x += (LANES[this.lane] - this.x) * Math.min(1, dt * 11);
+
+    // vertical
+    if (this.fly > 0) {
+      this.fly -= dt; this.grounded = false; this.vy = 0;
+      this.y += (FLY_Y - this.y) * Math.min(1, dt * 2.5);
+      if (this.fly <= 0) this.descending = true;
+    } else if (this.descending) {
+      this.y += (0 - this.y) * Math.min(1, dt * 2.2); this.vy = -3;
+      if (this.y < 0.06) { this.y = 0; this.vy = 0; this.grounded = true; this.descending = false; this.graceT = 1.0; this.audio.play('land'); }
+    } else if (!this.grounded) {
+      this.vy -= (this.vy > 0 ? G_UP : G_DOWN) * dt; this.y += this.vy * dt;
+      if (this.y <= 0) {
+        this.y = 0; this.vy = 0; this.grounded = true; this.audio.play('land');
+        if (this.duckQueued) { this.duckQueued = false; this.duckT = 0.6; }
+        if (this.jumpBuf > 0) { this.jumpBuf = 0; this.jump(); }
+      }
+    }
+    this.jumpBuf -= dt; this.duckT -= dt;
+    this.duckAmt += ((this.duckT > 0 ? 1 : 0) - this.duckAmt) * Math.min(1, dt * 14);
+
+    // ---- khan progression: the trial holds the khan open until it resolves (never auto-wins at the boundary)
+    if (this.khan < 0) { this.khan = this.startKhan; this.enterKhan(); }
+    if (this.thirstActive && !this.boss) { this.khanWaterT = (this.khanWaterT ?? 1.2) - dt; if (this.khanWaterT <= 0) { this.khanWaterT = 1.8 + this.random(); this.spawnWater(Math.floor(this.random() * 3), -60, false); } }
+    if (!this.boss && !this.encounterDone && this.zoneDist >= ZONE_LEN - ENC_LEN) this.startEncounter();
+    if (!this.boss && this.zoneDist >= ZONE_LEN) this.advanceKhan();
+    if (this.boss) this.updateEncounter(dt);
+    if (this.state !== 'running') return;
+
+    // thirst (khan 2): the heat bar runs for the whole khan; the trial drains it faster
+    if (this.thirstActive) {
+      this.thirst = Math.max(0, this.thirst - dt * (this.boss ? 7.5 : 4.2) * (1 - this.thirstResistance));
+      UI.thirst(this.thirst);
+      if (this.thirst <= 0) {
+        if (this.boss) { this.failEncounter('thirst'); return; }
+        this.thirst = 45; this.stumbleT = 0.7; this.speed *= 0.8; this.divT = 4; this.divMode = 'near'; this.audio.play('stumble'); UI.hit(); UI.toast('تشنگی! به دنبال قطره‌های چشمه باش');
+      }
+    }
+
+    this.tutorialHints();
+
+    // spawning (regular rows; reduced during trials)
+    this.spawnDist -= this.speed * dt;
+    const inBoss = !!this.boss;
+    if (this.spawnDist <= 0) {
+      // trials stay readable: regular traffic is thinned out while a khan's mechanic is on stage (PRD §2 "clarity before complexity")
+      const skip = inBoss ? this.random() < (this.boss.zone === 1 ? 0.5 : 0.78) : false;
+      if (skip) this.spawnDist += this.gap() * 0.8; else this.spawnDist += this.gap() + this.spawnRow();
+    }
+    this.powerDist -= this.speed * dt;
+    if (this.powerDist <= 0 && !inBoss) { this.spawnPowerup(); this.powerDist = 260 + this.random() * 220; }
+
+    this.world.update(dt, this.speed, this.dist, this.t, this.camPos);
+    this.moveStuff(dt);
+    this.collisions();
+    if (this.state !== 'running') return;
+
+    // chaser
+    this.divT = Math.max(0, this.divT - dt);
+    if (this.divT <= 0 && this.divMode === 'near') this.divMode = 'far';
+
+    // HUD
+    const zi = Math.max(0, this.khan), loop = this.lap;
+    UI.hud({ score: this.score(), coins: this.coinsRun, dist: Math.floor(this.dist), khanNum: khanLabel(zi) + (loop > 0 && this.mode === 'endless' ? ' — دور ' + faNum(loop + 1) : ''), khanName: ZONES[zi].name, khanFrac: Math.min(1, this.zoneDist / ZONE_LEN) });
+    const pws = [];
+    if (this.fly > 0) pws.push({ type: 'feather', frac: Math.min(1, this.fly / upgradeValue(this.store.data, 'feather')) });
+    if (this.invT > 0) pws.push({ type: 'mace', frac: Math.min(1, this.invT / 5) });
+    if (this.magnet > 0) pws.push({ type: 'cup', frac: Math.min(1, this.magnet / upgradeValue(this.store.data, 'magnet')) });
+    UI.powerups(pws);
+    if (this.boss) UI.bossBar(this.boss, this); else UI.bossBar(null, this);
+    this.audio.intensity = clamp((this.speed - 14) / 16, 0, 1) * 0.7 + (inBoss ? 0.3 : 0);
+  }
+
+  /** first-run contextual hints: appear exactly when the matching obstacle approaches */
+  tutorialHints() {
+    const st = this.store.data.settings; if (!st.tutorial || this.khan > 0 || this.graceT > 5 || this.invT > 0) return;
+    st.hintsShown = st.hintsShown || {};
+    const msgs = { low: 'بپر! ⬆ یا انگشت را به بالا بکش', high: 'خم شو! ⬇ یا انگشت را به پایین بکش', full: 'جابه‌جا شو! ⬅ ➡' };
+    for (const s of this.slots) {
+      if (!s.active || s.ghost || s.z > -32 || s.z < -48) continue;
+      const k = s.kind; if (!msgs[k] || st.hintsShown[k]) continue;
+      st.hintsShown[k] = true; UI.toast(msgs[k]); this.audio.play('click');
+      this.platform.event('tutorial_step', { step: k });
+      if (st.hintsShown.low && st.hintsShown.high && st.hintsShown.full) st.tutorial = false;
+      this.store.save();
+    }
+  }
+
+  // ------------------------------------------------------------------ khan / encounters
+  advanceKhan() {
+    const cleared = this.encounterDone; // the only way to reach a khan's boundary is through its trial
+    this.zoneDist = Math.max(0, this.zoneDist - ZONE_LEN); this.encounterDone = false;
+    const wasLast = this.khan === KHANS - 1;
+    this.khan = wasLast ? 0 : this.khan + 1;
+    if (wasLast) { this.lap++; this.bonus += 500; UI.banner('دور ' + faNum(this.lap + 1), 'سفر ادامه دارد', 'پاداش دور: ' + faNum(500) + ' امتیاز'); this.audio.play('khan'); }
+    this.enterKhan();
+    if (cleared) this.offerMidRunBlessing(); // roguelite pick between khans (PRD §18)
+  }
+
+  enterKhan() {
+    const zi = this.khan, z = ZONES[zi];
+    this.world.setZone(zi);
+    this.run.khan = Math.max(this.run.khan, this.mode === 'campaign' ? zi + 1 : KHANS);
+    const unlocked = !this.store.data.codex[zi];
+    if (unlocked) this.store.update((s) => { s.codex[zi] = true; s.records.khanBest = Math.max(s.records.khanBest, zi + 1); });
+    {
+      UI.banner('خان ' + ['اول', 'دوم', 'سوم', 'چهارم', 'پنجم', 'ششم', 'هفتم'][zi], z.title.split(' — ')[1], z.lore);
+      this.audio.play('khan');
+      if (unlocked) setTimeout(() => UI.toast('کارت تازه در شاهنامه‌نامه: ' + z.name), 2600);
+      this.platform.event('khan_enter', { zone: zi, lap: this.lap, mode: this.mode });
+    }
+    // thirst is the khan-2 mechanic for the whole khan (PRD §10); the trial at the end drains it faster
+    this.thirstActive = zi === 1; this.thirst = 100; if (zi === 1) UI.toast('گرما بالا می‌رود — قطره‌های چشمه را بگیر'); else UI.thirst(null);
+    if (this.effects.khanMagnet > 0) { this.magnet = Math.max(this.magnet, this.effects.khanMagnet); UI.toast('تاختِ رخش! سکه‌ها را می‌رباید'); this.rakhshReact('rear'); }
+  }
+
+  startEncounter() {
+    const zone = Math.max(0, this.khan) % KHANS;
+    this.boss = createEncounter(zone);
+    this.director = directorFor(zone);
+    this.director.start(this, this.boss);
+    const def = this.boss.def;
+    UI.banner('آزمون ' + ['خان اول', 'خان دوم', 'خان سوم', 'خان چهارم', 'خان پنجم', 'خان ششم', 'خان هفتم'][zone], def.name, def.intro);
+    this.audio.play(zone === 6 ? 'roar' : 'khan');
+    this.rakhshReact('warn');
+    const key = BESTIARY_BY_ZONE[zone];
+    if (!this.store.data.bestiary[key]) { this.store.update((s) => { s.bestiary[key] = true; }); setTimeout(() => UI.toast('موجود تازه در Bestiary: ' + (UI.bestiaryName(key))), 2400); this.platform.event('collection_discover', { kind: 'bestiary', id: key }); }
+    this.platform.event('boss_start', { zone, mode: this.mode, phases: def.phases.length });
+    UI.bossBar(this.boss, this);
+  }
+
+  updateEncounter(dt) {
+    const b = this.boss; if (!b) return;
+    tickEncounter(b, dt);
+    if (b.status === 'completed') { this.winEncounter(); return; }
+    if (b.status === 'failed') { this.failEncounter(b.failReason); return; }
+    b.next -= dt; // every director counts down on b.next; the countdown lives here so none can forget it
+    this.director.update(this, b, dt);
+    // a timed window that silently expired closes its prompt
+    if (this.windowPrompt && !(b.windows[this.windowPrompt] > 0)) this.hideWindowPrompt();
+    UI.bossBar(b, this);
+  }
+
+  winEncounter() {
+    const b = this.boss; if (!b) return;
+    this.director.cleanup(this); this.hideWindowPrompt();
+    const zone = b.zone, def = b.def;
+    this.boss = null; this.encounterDone = true; this.encounterFailed = false;
+    this.zoneDist = Math.min(this.zoneDist, ZONE_LEN - 50); // a short victory ride to the khan boundary (a trial may hold the khan for a long time)
+    this.run.bosses[zone]++;
+    const gained = addBondXp(this.store.data.rakhsh, 10 + (b.stats.hits === 0 ? 5 : 0));
+    this.store.update((s) => {
+      s.stats['boss' + zone] = (s.stats['boss' + zone] || 0) + 1;
+      s.records.bossesDefeated++;
+      if (!s.treasure.includes(def.treasure)) { s.treasure.push(def.treasure); this.platform.event('collection_discover', { kind: 'treasure', id: def.treasure }); }
+      if (this.mode === 'campaign') applyCampaignResult(s, zone, true);
+    });
+    this.bonus += 250;
+    this.audio.play('win'); this.rakhshReact('rear');
+    this.platform.event('boss_defeat', { zone, elapsed: Math.round(b.elapsed * 10) / 10, hits: b.stats.hits, mistakes: b.stats.mistakes });
+    if (gained > 0) setTimeout(() => { UI.toast('پیوند رستم و رخش: سطح ' + faNum(this.store.data.rakhsh.bond)); this.platform.event('bond_level_up', { bond: this.store.data.rakhsh.bond }); }, 900);
+    if (zone === KHANS - 1) { this.startVictory(this.mode === 'campaign'); return; }
+    UI.banner('خان فتح شد', def.win, 'پاداش: ' + faNum(250) + ' امتیاز');
+    this.checkMissionToasts();
+    this.graceT = Math.max(this.graceT, 2.5);
+  }
+
+  failEncounter(reason) {
+    const b = this.boss; if (!b) return;
+    this.director.cleanup(this); this.hideWindowPrompt();
+    this.encounterFailed = { zone: b.zone, reason };
+    this.boss = null; this.encounterDone = true;
+    this.deathCause = reason === 'thirst' ? 'thirst' : reason === 'timeout' ? 'timeout' : 'boss';
+    this.platform.event('boss_fail', { zone: b.zone, reason, phase: b.phaseIndex, progress: b.progress });
+    UI.toast(reason === 'timeout' ? 'زمان آزمون به سر آمد!' : 'آزمون این خان کامل نشد؛ دفعهٔ بعد نشانهٔ حمله را بهتر بخوان.');
+    this.audio.play('fail');
+    this.die(true);
+  }
+
+  /** Restart the current khan's trial after a revive (the only way past a failed trial is to win it). */
+  retryEncounterAfterRevive() {
+    if (!this.encounterFailed) return;
+    this.encounterFailed = false; this.encounterDone = false;
+    this.zoneDist = ZONE_LEN - ENC_LEN - 2;
+  }
+
+  toast(text) { UI.toast(text); }
+  showWindowPrompt(kind) { this.windowPrompt = kind; UI.windowPrompt(kind); }
+  hideWindowPrompt() { if (!this.windowPrompt) return; this.windowPrompt = null; UI.windowPrompt(null); }
+  rakhshReact(kind) { this.reactKind = kind; this.reactT = kind === 'rear' ? 0.7 : 0.55; if (kind === 'warn') this.audio.play('snort'); }
+  animateActor(kind, dt, st) {
+    const a = this.actors[kind]; if (!a) return;
+    if (kind === 'lion') animateLion(a, dt, st); else if (kind === 'dragon') { animateDragon(a, dt, st); if (a.hitT > 0) { a.hitT -= dt; a.group.rotation.z = Math.sin(a.hitT * 40) * 0.12; } else a.group.rotation.z = 0; }
+    else if (kind === 'witch') animateWitch(a, dt, st); else if (kind === 'olad') animateOlad(a, dt, st); else if (kind === 'arjang') animateArjang(a, dt, st);
+  }
+  /** Witch trial: the "یادکرد نام یزدان" light marks the real obstacle of the current wave. */
+  revealReal() {
+    for (const s of this.slots) if (s.active && s.challengeEvent === 'real_obstacle') { s.marker = s.marker || this.buildMarker(s.group); s.marker.visible = true; s.revealT = 0.9; }
+    UI.flash();
+  }
+  buildMarker(parent) { const m = sprite('#ffe9a8', 2.2, 0.95); m.position.y = 4.2; parent.add(m); return m; }
+
+  startVictory(completed) {
+    this.victoryT = 0; this.state = 'victory'; this.completed = !!completed;
+    this.audio.play('power');
+    UI.banner('ضربهٔ نهایی', 'رستم، دیو سپید را از پای درآورد', '');
+    this.platform.event('boss_finale', { zone: 6 });
+  }
+  updateVictory(dt) {
+    this.victoryT += dt;
+    this.speed += (0 - this.speed) * Math.min(1, dt * 2.5);
+    this.dist += this.speed * dt;
+    this.world.update(dt, this.speed, this.dist, this.t, this.camPos);
+    this.moveStuff(dt);
+    this.div.group.position.z += (0.9 - this.div.group.position.z) * Math.min(1, dt * 4);
+    this.div.group.rotation.z = Math.min(1, this.victoryT / 1.2) * 1.35;
+    this.div.group.position.y = -Math.min(1, this.victoryT / 1.2) * 0.8;
+    this.hero.armR.up.rotation.x = -2.7; this.hero.mace.rotation.x = -0.5;
+    if (this.victoryT > 2.4) {
+      this.won = true; this.run.victories++; this.bonus += 1500;
+      this.store.update((s) => { s.records.victories++; if (this.mode === 'campaign') applyCampaignResult(s, 6, true); });
+      this.div.group.rotation.z = 0; this.div.group.position.y = 0; this.divMode = 'far'; this.divT = 0;
+      for (const k in this.actors) this.actors[k].group.visible = false;
+      this.audio.play('win');
+      if (this.mode === 'campaign') {
+        this.state = 'over';
+        UI.banner('مازندران آزاد شد!', 'کی‌کاووس بینا شد — هفت‌خان فتح شد', 'پاداش پیروزی: ' + faNum(1500) + ' امتیاز');
+        this.deathCause = 'won'; this.finalizeRun();
+        return;
+      }
+      this.encounterDone = true; this.zoneDist = Math.min(this.zoneDist, ZONE_LEN - 50);
+      UI.banner('مازندران آزاد شد!', 'کی‌کاووس بینا شد — دور ' + faNum(this.lap + 2), 'پاداش پیروزی: ' + faNum(1500) + ' امتیاز');
+      this.state = 'running'; this.graceT = 2.5; this.boss = null;
+      this.checkMissionToasts();
+    }
+  }
+
+  // ------------------------------------------------------------------ dying / over / revive
+  updateDying(dt) {
+    this.dieT += dt;
+    this.speed += (0 - this.speed) * Math.min(1, dt * 4);
+    this.dist += this.speed * dt;
+    this.world.update(dt, this.speed, this.dist, this.t, this.camPos);
+    this.moveStuff(dt);
+    if (this.state === 'reviving') {
+      const k = Math.min(1, this.dieT / 1.1);
+      this.hero.group.rotation.z = -1.3 * (1 - k) * Math.sin(k * Math.PI * 3) * 0.6;
+      this.hero.group.position.y = Math.max(0, this.y - (1 - k) * 0.3);
+      if (this.dieT > 1.1) {
+        this.state = 'running'; this.hero.group.rotation.set(0, 0, 0); this.graceT = 2.5; this.invT = 1.5; this.speed = Math.max(10, this.speed);
+        this.retryEncounterAfterRevive();
+      }
+      return;
+    }
+    const k = Math.min(1, this.dieT / 0.6);
+    this.hero.group.rotation.z = -1.3 * k; this.hero.group.rotation.x = 0.35 * k;
+    this.hero.group.position.y = Math.max(0, this.y - k * 0.4);
+    if (this.dieT > 1.4) this.gameOver();
+  }
+  /** `fromTrial`: the khan's trial was failed — a life (or revive) restarts the trial instead of skipping it. */
+  die(fromTrial = false) {
+    if (this.state !== 'running') return;
+    if (fromTrial) this.deathCause = this.deathCause === 'obstacle' ? 'boss' : this.deathCause;
+    this.audio.play('caught'); this.shake = 0.7; this.divMode = 'catch'; this.divT = 99;
+    if (this.livesLeft > 0) {
+      this.livesLeft--; this.state = 'reviving'; this.dieT = 0; this.audio.play('revive'); UI.toast('جانِ رستم! برخاستی'); this.divMode = 'near'; this.divT = 2.5;
+      return;
+    }
+    if (this.freeRevives > 0) {
+      this.freeRevives--; this.state = 'reviving'; this.dieT = 0; this.audio.play('revive'); UI.toast('پرِ سیمرغ — رخش برخاست!'); this.divMode = 'near'; this.divT = 2.5;
+      this.platform.event('rakhsh_skill_use', { skill: 'phoenix' });
+      return;
+    }
+    this.state = 'dying'; this.dieT = 0;
+  }
+  reviveRun(method) {
+    if (this.state !== 'over' || this.usedRevive || this.run.finalized) return false;
+    if (method === 'gems') {
+      if (this.store.data.wallet.gems < 3) { UI.toast('گوهر کافی نیست'); return false; }
+      this.store.update((s) => { s.wallet.gems -= 3; });
+    }
+    this.usedRevive = true;
+    this.state = 'running'; UI.showScreen('none');
+    this.hero.group.rotation.set(0, 0, 0); this.hero.group.position.set(this.x, 0, 0);
+    this.graceT = 3; this.invT = 1.5; this.speed = 10; this.divMode = 'far'; this.divT = 0;
+    this.deathCause = 'obstacle';
+    this.retryEncounterAfterRevive();
+    this.audio.resume(); this.audio.play('revive');
+    this.platform.event('revive', { method, dist: Math.floor(this.dist) });
+    return true;
+  }
+  gameOver() {
+    if (this.state === 'over') return;
+    this.state = 'over';
+    const canRevive = !this.usedRevive && (this.platform.hasRewarded() || this.store.data.wallet.gems >= 3);
+    if (canRevive) {
+      UI.over({ reviveOnly: true, canRevive: true, cause: this.deathCause, khan: Math.max(0, this.khan), simulatedAd: this.platform.rewardedMode === 'simulated' });
+      return;
+    }
+    this.finalizeRun();
+  }
+  finalizeRun() {
+    if (!claimRunFinalization(this.run)) return false;
+    this.state = 'over';
+    const sc = this.score(), d = this.store.data, newBest = sc > d.records.best, dist = Math.floor(this.dist);
+    const maxed = Object.keys(UPGRADES).some((key) => d.upgrades[key] >= UPGRADES[key].max) ? 1 : 0;
+    const metrics = { coins: this.coinsRun, jumps: this.run.jumps, ducks: this.run.ducks, dist, khan: this.run.khan, laps: this.lap, runs: 1, maxedUpgrade: maxed, powerups: this.run.powerups, smashed: this.run.smashed, feathers: this.run.feathers, victories: this.run.victories, bestScore: sc, coinsSingle: this.coinsRun, lapsSingle: this.lap, boss0: this.run.bosses[0], boss1: this.run.bosses[1], boss2: this.run.bosses[2], boss3: this.run.bosses[3], boss4: this.run.bosses[4], boss5: this.run.bosses[5], boss6: this.run.bosses[6] };
+    this.store.update((s) => {
+      recordRunCompletion(s);
+      if (this.mode === 'campaign') s.campaign.runs = (s.campaign.runs || 0) + 1;
+      if (newBest) s.records.best = sc;
+      s.records.bestDist = Math.max(s.records.bestDist, dist);
+      s.records.bestCombo = Math.max(s.records.bestCombo || 0, this.combo.best);
+      s.records.totalCoins += this.coinsRun; s.records.totalDist += dist;
+      s.wallet.coins += Math.round(this.coinsRun * this.coinMul);
+      s.stats.coins = (s.stats.coins || 0) + this.coinsRun;
+      s.stats.jumps += this.run.jumps; s.stats.ducks += this.run.ducks; s.stats.powerups += this.run.powerups; s.stats.smashed += this.run.smashed; s.stats.feathers += this.run.feathers;
+      s.stats.counters = (s.stats.counters || 0) + this.actions.counters; s.stats.dodges = (s.stats.dodges || 0) + this.actions.dodges; s.stats.perfects = (s.stats.perfects || 0) + this.actions.perfects;
+      s.stats.playSeconds += this.runT;
+    });
+    const done = applyRunMetrics(d, metrics);
+    const won = checkAchievements(d);
+    this.store.save();
+    const cause = this.won ? null : deathCause(this.deathCause);
+    const summary = {
+      reviveOnly: false, canRevive: false, cause: this.deathCause, causeTitle: cause?.title || '', tip: cause?.tip || '', khan: Math.max(0, this.khan),
+      won: this.won, completed: this.completed, mode: this.mode, bestCombo: this.combo.best, comboPoints: this.combo.points,
+      actions: { ...this.actions }, blessings: this.blessings.map((id) => getBlessing(id)?.name || id), next: suggestNext(d, this.run),
+      cleared: this.run.bosses.map((n, i) => n > 0), seed: this.runSeed,
+    };
+    this.summary = summary;
+    UI.over({ score: sc, best: d.records.best, coins: this.coinsRun, dist, newBest, done, achievements: won, ...summary });
+    this.platform.event('run_end', { runId: this.runId, score: sc, dist, khan: this.run.khan, won: this.won, mode: this.mode, cause: this.deathCause, bestCombo: this.combo.best });
+    // cloud: publish score + save (offline-first: silently skipped when offline)
+    this.platform.ready.then(() => this.platform.api.publishRun({ runId: this.runId, seed: this.runSeed, mode: this.mode, blessing: this.blessings.join(','), score: sc, dist, khan: this.run.khan, coins: this.coinsRun, duration: this.runT, won: this.won, lap: this.lap, inputs: { jumps: this.run.jumps, ducks: this.run.ducks, powerups: this.run.powerups, smashed: this.run.smashed }, save: this.store.snapshot() })).catch(() => {});
+    return true;
+  }
+  checkMissionToasts() {
+    const done = applyRunMetrics(this.store.data, { coins: 0, jumps: 0, ducks: 0, dist: 0, khan: this.run.khan, powerups: 0, smashed: 0, feathers: 0, victories: 0, bestScore: this.score(), coinsSingle: this.coinsRun, boss0: 0, boss1: 0, boss2: 0, boss3: 0, boss4: 0, boss5: 0, boss6: 0, laps: this.lap, maxedUpgrade: Object.keys(UPGRADES).some((key) => this.store.data.upgrades[key] >= UPGRADES[key].max) ? 1 : 0, runs: 0 });
+    for (const it of done) { UI.toast('مأموریت کامل شد: ' + it.def.text); this.platform.event('mission_progress', { kind: it.kind, text: it.def.text }); }
+  }
+
+  // ------------------------------------------------------------------ world objects
+  clearSlot(s) {
+    if (s.group) {
+      // ghost slots own cloned materials → dispose them so long runs do not leak GPU programs
+      if (s.ownMaterials) s.group.traverse((o) => { if (o.isMesh && o.material && o.material.userData?.owned) o.material.dispose(); });
+      s.group.clear();
+    }
+    s.active = false; if (s.group) s.group.visible = false;
+    s.ownMaterials = false; s.ghost = false; s.timed = null; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null;
+  }
+
+  moveStuff(dt) {
+    const hx = this.x, hy = this.y + 1.15;
+    const running = this.state === 'running';
+    for (const s of this.slots) {
+      if (!s.active) continue;
+      s.z += (this.speed + s.vz) * dt;
+      s.group.position.z = s.z;
+      if (s.tick) s.tick(this.t);
+      if (s.legs) { s.legs[0].rotation.x = Math.sin(this.t * 14) * 0.7; s.legs[1].rotation.x = -Math.sin(this.t * 14) * 0.7; }
+      if (s.ghost) { const k = clamp((s.z + 10) / 12, 0, 1); const flick = 0.55 + Math.sin(this.t * 16 + s.z) * 0.18; s.group.traverse((o) => { if (o.isMesh && o.material && o.material.opacity !== undefined && o.userData.ghost) o.material.opacity = flick * (1 - k); }); s.group.visible = k < 0.98; }
+      if (s.revealT > 0) { s.revealT -= dt; if (s.marker) s.marker.material.opacity = Math.min(1, s.revealT * 2); if (s.revealT <= 0 && s.marker) s.marker.visible = false; }
+      // timed strike targets (lion pounce / Div Sepid finale): open the window when close, expire when it passes
+      if (s.timed && running) {
+        const contact = s.len / 2 + HERO_HALF_D;
+        if (!s.timedPrompted && s.z > s.timedTrigger) {
+          s.timedPrompted = true;
+          if (openWindow(this.boss, s.timed, 1.15 + this.effects.windowBonus)) { this.showWindowPrompt(s.timed); this.toast(s.timed === 'aid' ? 'اکنون! لمس کن یا F بزن تا به رخش یاری کنی' : 'اکنون! لمس کن یا F بزن — ضربهٔ نهایی!'); this.platform.event('boss_window', { kind: s.timed }); }
+        }
+        if (s.z > -contact && !(this.boss?.windows[s.timed] > 0)) { this.timedMiss(s); continue; }
+        if (s.z > contact) { this.clearSlot(s); continue; }
+      }
+      // combo clearance is judged the instant the obstacle crosses the rider (not a second later)
+      if (!s.crossed && s.z >= s.len / 2 + HERO_HALF_D) {
+        s.crossed = true;
+        if (running) this.onObstacleCrossed(s);
+      }
+      if (s.z > 18) {
+        if (running && !s.hitPlayer) this.onObstaclePassed(s);
+        this.clearSlot(s);
+      }
+    }
+    // coins — height follows the *predicted* rider height at arrival time (fixes "sky coins after landing")
+    let n = 0;
+    const mk = this.magnet > 0 ? Math.min(1, dt * 9) : 0;
+    for (let i = 0; i < this.coins.length; i++) {
+      const c = this.coins[i];
+      if (!c.active) continue;
+      c.z += this.speed * dt;
+      if (c.z > 12) { c.active = false; continue; }
+      const arrival = Math.max(0, -c.z / Math.max(1, this.speed));
+      const targetY = predictedHeroY(arrival, this.fly, DESCENT) + c.base;
+      c.y += (targetY - c.y) * Math.min(1, dt * 6);
+      if (mk && c.z > -18 && c.z < 8) { c.x += (hx - c.x) * mk; c.y += (hy - c.y) * mk; c.z += (0.3 - c.z) * mk * 0.6; }
+      if (running && Math.abs(c.z) < 1.5 && Math.abs(c.x - hx) < 1.15 && Math.abs(c.y - hy) < 1.45) {
+        c.active = false; this.coinsRun++; this.run.coins++; this.audio.play(n % 2 ? 'coin2' : 'coin'); continue;
+      }
+      _e.set(Math.PI / 2, 0, this.t * 3 + i * 0.2, 'YXZ'); _q.setFromEuler(_e);
+      _v.set(c.x, c.y, c.z); _m.compose(_v, _q, _s);
+      this.coinMesh.setMatrixAt(n++, _m);
+    }
+    this.coinMesh.count = n;
+    this.coinMesh.instanceMatrix.needsUpdate = true;
+    // water orbs (real) + mirages
+    let wn = 0, mn = 0;
+    _e.set(0, 0, 0); _q.setFromEuler(_e);
+    for (const w of this.waters) {
+      if (!w.active) continue;
+      w.z += this.speed * dt;
+      if (w.z > 12) { w.active = false; continue; }
+      if (running && Math.abs(w.z) < 1.4 && Math.abs(w.x - hx) < 1.2) {
+        w.active = false;
+        if (w.mirage) { this.audio.play('magic'); this.thirst = Math.max(0, this.thirst - 8); this.speed *= 0.92; this.stumbleT = 0.35; UI.toast('سراب بود! نشانهٔ لرزش و رنگِ کم‌رنگ را بشناس'); if (this.boss) this.boss.stats.mistakes++; this.platform.event('mirage_taken', { zone: 1 }); }
+        else { this.thirst = Math.min(100, this.thirst + 30); this.audio.play('water'); this.bonus += 20; this.addComboAction('water'); if (this.boss?.zone === 1) this.progressBoss('water_collected'); }
+        continue;
+      }
+      _v.set(w.x, 1.0 + Math.sin(this.t * 4 + wn) * 0.15, w.z); _s.set(1, 1, 1); _m.compose(_v, _q, _s);
+      this.waterMesh.setMatrixAt(wn++, _m);
+    }
+    this.waterMesh.count = wn; this.waterMesh.instanceMatrix.needsUpdate = true;
+    for (const w of this.waters) {
+      if (!w.active || !w.mirage) continue;
+      const wob = 0.8 + Math.sin(this.t * 9 + w.z) * 0.2; // mirages wobble and flicker — the tell (PRD §10)
+      _v.set(w.x + Math.sin(this.t * 5) * 0.15, 1.0 + Math.sin(this.t * 6) * 0.2, w.z); _s.set(wob, wob, wob); _m.compose(_v, _q, _s);
+      this.mirageMesh.setMatrixAt(mn++, _m);
+    }
+    this.mirageMesh.count = mn; this.mirageMesh.instanceMatrix.needsUpdate = true; _s.set(1, 1, 1);
+    // power-ups
+    for (const p of this.pus) {
+      if (!p.active) continue;
+      p.z += this.speed * dt; p.group.position.z = p.z;
+      if (p.inner) { p.inner.rotation.y = this.t * 2.2; p.inner.position.y = 1.3 + Math.sin(this.t * 3) * 0.15; }
+      if (p.ring) p.ring.rotation.x = this.t * 1.3;
+      if (p.z > 12) { p.active = false; p.group.visible = false; continue; }
+      if (running && Math.abs(p.z) < 1.6 && Math.abs(p.x - hx) < 1.3 && this.y < 3) {
+        p.active = false; p.group.visible = false; this.activate(p.type);
+      }
+    }
+  }
+
+  /** Judged at the crossing instant: was this a clean, skilful pass? */
+  onObstacleCrossed(s) {
+    if (s.ghost || s.timed) return;
+    if (s.bossAttack && this.boss && this.director?.onPass) this.director.onPass(this, this.boss, s);
+    if (s.hitPlayer) return;
+    if (s.kind === 'low' && this.y > 0.8) this.addComboAction('jump');
+    else if (s.kind === 'high' && this.duckAmt > 0.55) this.addComboAction('duck');
+    else if (s.kind === 'full' && !s.bossAttack && this.lane !== s.lane) { this.addComboAction('dodge'); this.actions.dodges++; }
+  }
+  onObstaclePassed(s) {
+    if (s.timed || s.ghost) return;
+    if (s.bossAttack && this.boss && this.director?.onPass && !s.crossed) this.director.onPass(this, this.boss, s);
+  }
+  /** A timed target reached the rider without a strike: a stumble (lion) or a reset (Div Sepid). */
+  timedMiss(s) {
+    this.hideWindowPrompt();
+    const kind = s.timed, b = this.boss;
+    this.clearSlot(s);
+    if (b) { b.stats.hits++; b.stats.mistakes++; }
+    if (b?.zone === 6) { this.finalePending = false; b.extra.target = null; b.extra.maceSpawned = false; b.extra.hinted = false; b.extra.finaleT = 1.4; }
+    if (b?.zone === 0) b.extra.pounce = null;
+    if (this.guardCharges > 0 || this.invT > 0) {
+      if (this.invT <= 0) this.guardCharges--;
+      UI.toast(kind === 'aid' ? 'رخش جست را دفع کرد — اما در لحظهٔ درست یاری‌اش کن!' : 'بی‌ضربه گذشته — گرز را دوباره بگیر و این بار بزن');
+      return;
+    }
+    this.stumbleT = 0.7; this.shake = this.reducedMotion ? 0 : 0.3; this.speed *= 0.78; this.audio.play('stumble'); UI.hit();
+    this.divT = 4; this.divMode = 'near';
+    this.deathCause = CAUSE_BY_ZONE[this.khan] || 'obstacle';
+  }
+  /** Successful timed strike on a target slot (lion pounce / Div Sepid finale). */
+  timedStrike(slot, kind) {
+    this.clearSlot(slot);
+    _v.set(this.x, 1.6, -1); this.world.burst(_v, 18, '#ffe9a8');
+    this.shake = this.reducedMotion ? 0 : 0.2;
+    if (kind === 'aid') { this.rakhshReact('rear'); this.progressBoss('timed_aid'); }
+    else if (kind === 'finale') { this.progressBoss('finale_strike'); }
+  }
+
+  collisions() {
+    const inv = this.invT > 0 || this.graceT > 0;
+    const top = this.y + (HERO_TOP_STAND + (HERO_TOP_DUCK - HERO_TOP_STAND) * this.duckAmt);
+    for (const s of this.slots) {
+      if (!s.active || s.ignore || s.ghost || s.timed) continue;
+      if (this.fly > 0 || this.descending) continue;
+      if (Math.abs(s.z) >= s.len / 2 + HERO_HALF_D) continue;
+      const dx = Math.abs(this.x - s.x);
+      const margin = (HERO_HALF_W + s.halfW) - dx;
+      if (margin <= 0) continue;
+      let hit;
+      if (s.kind === 'low' || s.kind === 'boulder') hit = this.y < s.height;
+      else if (s.kind === 'high') hit = top > s.bottom;
+      else hit = this.y < s.height; // full / wall / charger / fire
+      if (!hit) continue;
+      if (inv) { this.smash(s); continue; }
+      if (this.guardCharges > 0) {
+        this.guardCharges--; s.hitPlayer = true; this.smash(s); this.graceT = 1.35; this.stumbleT = 0.35; this.speed *= 0.86;
+        UI.toast('پناه ایزدی یک برخورد را دفع کرد'); this.audio.play('power'); this.platform.event('rakhsh_skill_use', { skill: 'guard' }); continue;
+      }
+      const changing = Math.abs(LANES[this.lane] - this.x) > 0.4;
+      const lethal = s.kind === 'full' && !(changing && margin < 0.5);
+      this.deathCause = s.bossAttack ? (CAUSE_BY_ZONE[this.khan] || 'obstacle') : lethal ? 'obstacle' : 'stumble';
+      if (s.bossAttack && this.boss) this.boss.stats.hits++;
+      if (lethal) { this.die(); return; }
+      this.stumble(s, changing && margin < 0.5);
+      if (this.state !== 'running') return;
+    }
+  }
+  smash(s) {
+    s.hitPlayer = true;
+    _v.set(s.x, 1.2, s.z);
+    this.world.burst(_v, 14, s.zone === 6 ? '#bfe6f7' : s.zone === 4 ? '#b9683f' : s.zone === 2 ? '#ff8a2a' : '#c8b090');
+    this.audio.play('smash');
+    this.bonus += 10; this.run.smashed++; this.shake = Math.max(this.shake, this.reducedMotion ? 0 : 0.18);
+    this.clearSlot(s);
+  }
+  stumble(s, side) {
+    s.hitPlayer = true;
+    if (this.divT > 0.6 && this.divMode === 'near') { this.deathCause = 'stumble'; this.die(); return; }
+    this.divT = 4; this.divMode = 'near';
+    this.stumbleT = 0.7; this.shake = this.reducedMotion ? 0 : 0.3; this.speed *= 0.72;
+    this.audio.play('stumble'); UI.hit();
+    this.store.data.stats.stumbles++;
+    if (side) this.lane = this.prevLane;
+    else if (s.kind === 'low' && this.grounded) { this.vy = 5.5; this.grounded = false; }
+    s.ignore = true;
+  }
+  activate(type) {
+    const up = this.store.data.upgrades;
+    if (type === 'feather') { this.fly = Math.max(this.fly, 0) + upgradeValue(this.store.data, 'feather'); this.descending = false; this.duckT = 0; this.audio.play('flight'); UI.toast('پر سیمرغ!'); this.run.feathers++; this.platform.event('powerup', { type }); this.spawnSkyTrail(); }
+    else if (type === 'mace') { this.invT = upgradeValue(this.store.data, 'mace'); this.audio.play('power'); UI.toast('گرز گاوسر!'); this.platform.event('powerup', { type }); }
+    else { this.magnet = upgradeValue(this.store.data, 'magnet'); this.audio.play('power'); UI.toast('جام جم!'); this.platform.event('powerup', { type }); }
+    this.run.powerups++; this.bonus += 15;
+  }
+  /** rings of coins that arrive *during* the flight window (so they are collected in the air) */
+  spawnSkyTrail() {
+    const rings = 6, dur = this.fly;
+    for (let r = 0; r < rings; r++) {
+      const arrival = 0.7 + (r / rings) * (dur - 1.0);
+      const z = -this.speed * arrival;
+      const lane = (this.lane + (r % 3 === 1 ? 1 : r % 3 === 2 ? -1 : 0) + 3) % 3;
+      for (let i = 0; i < 5; i++) this.addCoin(LANES[lane], 1.0, z + 2.2 - i * 1.1);
+    }
+  }
+
+  // ------------------------------------------------------------------ spawning
+  spawnRow() {
+    const zone = Math.max(0, this.khan) % KHANS;
+    const { layout, safe, extra, hard } = this.spawner.nextRow(this.dist, this.random, zone);
+    layout.forEach((l, lane) => { if (l) this.spawnObstacle(l, lane, SPAWN_Z, { zone }); });
+    this.spawner.coinLanes(layout, this.random).forEach((l) => this.spawnCoinLine(l, SPAWN_Z, layout[l]));
+    if (hard && this.effects.safeLaneHint > 0) { UI.laneHint(safe); this.platform.event('rakhsh_skill_use', { skill: 'safe_lane_hint' }); }
+    return extra;
+  }
+  spawnObstacle(kind, lane, z, o = {}) {
+    const s = this.slots.find((s) => !s.active);
+    if (!s) return null;
+    const zone = o.zone ?? (Math.max(0, this.khan) % KHANS);
+    let len = o.len || 2, vz = o.vz || 0, k = kind, ghost = false;
+    if (kind === 'wall') { len = o.len || [12, 16, 20][Math.floor(this.random() * 3)]; k = 'full'; }
+    if (kind === 'charger') k = 'full';
+    if (kind === 'fire') { k = 'full'; len = 2.2; }
+    if (kind === 'boulder') { k = 'boulder'; len = 1.4; }
+    if (kind === 'lassoLow') k = 'low';
+    if (kind === 'lassoHigh') k = 'high';
+    if (kind === 'pounce') k = 'full';
+    if (kind === 'finale') k = 'full';
+    if (kind === 'ghost') { ghost = true; k = o.ghostKind || 'full'; }
+    const group = new THREE.Group(); let u, legs = null;
+    if (kind === 'charger' && o.model === 'lion') { const L = buildLion(); group.add(L.group); u = { len: 1.8, halfW: 0.9, height: 3.2 }; legs = L.legs; }
+    else if (kind === 'charger' && o.model === 'arjang') { const b = buildObstacle('full', 5, 2); b.group.scale.setScalar(1.35); group.add(b.group); u = { len: 2, halfW: 1.3, height: 3.6 }; }
+    else if (kind === 'charger') { const b = buildObstacle('full', 5, 2); group.add(b.group); u = b.u; }
+    else if (kind === 'pounce') { const L = buildLion(); L.group.rotation.x = -0.5; L.group.position.y = 0.9; group.add(L.group); u = { len: 2.6, halfW: 1.0, height: 3.2 }; legs = L.legs; }
+    else if (kind === 'finale') { u = this.buildFinale(group); }
+    else if (kind === 'fire') u = this.buildFire(group);
+    else if (kind === 'boulder') u = this.buildBoulder(group);
+    else if (kind === 'lassoLow' || kind === 'lassoHigh') { u = this.buildLasso(group, kind === 'lassoHigh'); lane = 1; }
+    else if (kind === 'ghost') {
+      const b = buildObstacle(k, zone, 2, 0); group.add(b.group); u = b.u;
+      group.traverse((m) => { if (m.isMesh && !m.userData.noOutline) { m.material = m.material.clone(); m.material.userData.owned = true; m.material.transparent = true; m.material.opacity = 0.7; m.material.emissive = new THREE.Color('#c060ff'); m.material.emissiveIntensity = 0.7; m.material.depthWrite = false; m.userData.ghost = true; m.castShadow = false; } else if (m.userData.noOutline) m.visible = false; });
+    }
+    else { const b = buildObstacle(k, zone, len, Math.floor(this.random() * 2)); group.add(b.group); u = b.u; }
+    this.clearSlot(s);
+    s.group.add(group); s.group.visible = true; s.group.position.set(LANES[lane], 0, z);
+    Object.assign(s, { active: true, kind: k, lane, x: LANES[lane], z, len: u.len, halfW: u.halfW, height: u.height || 0, bottom: u.bottom || 0, tick: u.tick || null, legs, vz, ignore: false, ghost, ownMaterials: ghost, timed: o.timed || null, timedTrigger: o.timed ? (o.timed === 'finale' ? -17 : -15) : 0, timedPrompted: false, crossed: false, zone, bossAttack: !!o.bossAttack, challengeEvent: o.challengeEvent || null, wave: o.wave || 0, hitPlayer: false, marker: null, revealT: 0 });
+    return s;
+  }
+  buildFinale(g) {
+    // Div Sepid's guard: a huge millstone he swings — the target of the final strike
+    const st = toon('#8d8f94', { hard: true }), glow = toon('#ffd34d', { em: '#ffb300', ei: 1.6 });
+    const ms = mesh(geo('cyl', 1.1, 1.1, 0.6, 16), st, 0, 1.7, 0, Math.PI / 2, 0, 0); g.add(ms);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.add(mesh(geo('box', 0.2, 0.5, 0.2), glow, Math.cos(a) * 1.0, 1.7 + Math.sin(a) * 1.0, 0.32)); }
+    const halo = sprite('#ffd34d', 4.5, 0.55); halo.position.y = 1.7; g.add(halo);
+    return { len: 2.6, halfW: 1.2, height: 3.2, tick: (t) => { ms.rotation.y = t * 2.5; halo.material.opacity = 0.45 + Math.sin(t * 8) * 0.15; } };
+  }
+  buildFire(g) {
+    const flame = toon('#ff7a1a', { em: '#ff4a00', ei: 2.2, hard: true }), core = toon('#ffe08a', { em: '#ffb300', ei: 2.5, hard: true });
+    for (let i = 0; i < 7; i++) { const f = mesh(geo('cone', 0.45 + Math.random() * 0.25, 1.8 + Math.random() * 1.4, 6), i % 3 === 0 ? core : flame, (Math.random() - 0.5) * 1.4, 1.0, (Math.random() - 0.5) * 1.6, 0, 0, 0, false); f.userData.baseY = f.position.y; f.userData.ph = Math.random() * 6; g.add(f); }
+    const gl = sprite('#ff8a2a', 1, 0.7); gl.scale.set(5, 5, 1); gl.position.y = 1.4; g.add(gl);
+    const list = g.children;
+    return { len: 2.2, halfW: 1.05, height: 3.2, tick: (t) => { list.forEach((f) => { if (f.userData.baseY) { f.scale.y = 0.85 + Math.sin(t * 18 + f.userData.ph) * 0.2; f.position.y = f.userData.baseY + Math.sin(t * 12 + f.userData.ph) * 0.15; } }); } };
+  }
+  buildBoulder(g) {
+    const ms = mesh(geo('cyl', 0.75, 0.75, 0.5, 14), toon('#8a8f98', { hard: true }), 0, 0.7, 0, Math.PI / 2, 0, 0);
+    const rim = mesh(geo('tor', 0.72, 0.08, 8, 20), toon('#5a5f68', { hard: true }), 0, 0, 0.26); ms.add(rim); const rim2 = rim.clone(); rim2.position.z = -0.26; ms.add(rim2);
+    g.add(ms);
+    return { len: 1.4, halfW: 0.95, height: 1.3, tick: (t) => { ms.rotation.x = t * 7; } };
+  }
+  buildLasso(g, high) {
+    const rope = toon('#d9c9a0', { hard: true });
+    const y = high ? 2.15 + 0.45 : 0.55;
+    for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; g.add(mesh(geo('sph', 0.07, 8, 6), rope, Math.cos(a) * 3.6, y + Math.sin(a) * (high ? 0.5 : 0.45), 0)); }
+    g.add(mesh(geo('sph', 0.16, 8, 6), rope, 3.5, y + 0.3, 0.2));
+    return { len: 0.9, halfW: 3.6, height: 0.95, bottom: 2.15, top: 3.1 }; // the ring's top is at y≈1.0: a jump started at a reasonable moment clears it
+  }
+  spawnCoinLine(lane, z, kind) {
+    const x = LANES[lane];
+    if (kind === 'low') { for (let i = 0; i < 7; i++) { const u = i / 6; this.addCoin(x, 1.0 + Math.sin(u * Math.PI) * 1.9, z + 3.5 - u * 7); } }
+    else { for (let i = 0; i < 6; i++) this.addCoin(x, 1.0, z + 2.5 - i * 1.6); }
+  }
+  addCoin(x, base, z) { const c = this.coins.find((c) => !c.active); if (!c) return; c.active = true; c.x = x; c.base = base; c.y = this.y + base; c.z = z; }
+  /** Water drop. Real water never lands where a blocking obstacle (or a jump/duck obstacle) passes the rider at the same moment — mirages may. */
+  spawnWater(lane = Math.floor(this.random() * 3), z = -58, mirage = false) {
+    const w = this.waters.find((w) => !w.active); if (!w) return;
+    if (!mirage) {
+      const busy = (l, pad) => this.slots.some((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer && s.lane === l && Math.abs(s.z - z) < s.len / 2 + pad);
+      if (busy(lane, 3)) { const alt = [0, 1, 2].filter((l) => !busy(l, 3)); if (alt.length) lane = alt[Math.floor(this.random() * alt.length)]; }
+      if (busy(lane, 4)) { const alt = [0, 1, 2].filter((l) => !busy(l, 4)); if (alt.length) lane = alt[Math.floor(this.random() * alt.length)]; }
+    }
+    w.active = true; w.mirage = mirage; w.x = LANES[lane]; w.z = z;
+  }
+  spawnPowerup(forceType, forceLane, forceZ) {
+    const p = this.pus.find((p) => !p.active);
+    if (!p) return null;
+    const type = forceType || ['feather', 'mace', 'cup'][Math.floor(this.random() * 3)];
+    const b = buildPowerup(type);
+    p.group.clear(); p.group.add(b.group); p.inner = b.inner; p.ring = b.ring;
+    p.type = type; p.active = true; p.z = forceZ ?? SPAWN_Z - 12; p.x = LANES[forceLane ?? Math.floor(this.random() * 3)];
+    p.group.position.set(p.x, 0, p.z); p.group.visible = true;
+    p.finale = false;
+    return p;
+  }
+
+  // ------------------------------------------------------------------ actors & camera
+  animateActors(dt) {
+    const running = this.state === 'running';
+    const inv = this.invT > 0, grace = this.graceT > 0;
+    const lowFlash = this.store.data.settings.lowFlash;
+    const aura = inv ? (lowFlash ? 0.18 : 0.32) : grace ? (Math.sin(this.t * 28) > 0 ? 0.28 : 0.04) : 0;
+    const dying = this.state === 'dying' ? Math.min(1, this.dieT / 0.6) : 0;
+    if (this.state !== 'over' && this.state !== 'victory') {
+      animateHero(this.hero, this.t, dt, {
+        speed: this.state === 'menu' ? 6 : this.speed, grounded: this.grounded, vy: this.vy, duck: this.duckAmt,
+        lean: LANES[this.lane] - this.x, inv: inv || this.state === 'victory', stumble: this.stumbleT > 0 ? this.stumbleT : 0, aura, flying: this.fly > 0, dying,
+        react: this.reactT > 0 ? this.reactKind : '', reactT: this.reactT,
+      });
+      this.hero.group.position.set(this.x, this.y, 0);
+    }
+    const targetZ = this.divMode === 'near' ? 1.7 : this.divMode === 'catch' ? 0.9 : 16;
+    this.divZ += (targetZ - this.divZ) * Math.min(1, dt * (this.divMode === 'catch' ? 9 : 3.5));
+    this.div.group.position.z = this.divZ;
+    const sideX = this.lane === 0 ? 3.7 : -3.7;
+    this.divSide += ((this.divMode === 'catch' ? 0 : sideX) - this.divSide) * Math.min(1, dt * 4);
+    this.div.group.position.x += (this.x + this.divSide - this.div.group.position.x) * Math.min(1, dt * 6);
+    animateDiv(this.div, dt, { cadence: this.divMode === 'far' ? 10 : 8 + this.speed * 0.25, raise: this.divMode === 'catch' ? 1.4 : 0, lunge: this.divMode === 'catch' ? 0.35 : 0 });
+    // Simorgh flies beside the hero during flight (never blocking the view ahead)
+    const showBird = this.fly > 0 || this.descending;
+    this.simorgh.group.visible = showBird;
+    if (showBird) { animateSimorgh(this.simorgh, this.t); const sx = this.lane === 0 ? 3.4 : -3.4; this.simorgh.group.position.x += ((this.x * 0.5 + sx) - this.simorgh.group.position.x) * Math.min(1, dt * 3); this.simorgh.group.position.y = this.y - 0.9 + Math.sin(this.t * 2) * 0.2; this.simorgh.group.position.z = -2.5; this.simorgh.group.rotation.y = sx > 0 ? -0.25 : 0.25; }
+    if (this.sheep.group.visible) animateSheep(this.sheep, this.t);
+  }
+
+  updateCamera(dt) {
+    let px, py, pz, lx, ly, lz, fov;
+    if (this._camOverride) { [px, py, pz, lx, ly, lz, fov] = this._camOverride; this.camPos.set(px, py, pz); this.camLook.set(lx, ly, lz); this.camera.position.copy(this.camPos); this.camera.lookAt(this.camLook); this.camera.fov = fov; this.camera.updateProjectionMatrix(); return; }
+    const portrait = this.camera.aspect < 1;
+    if (this.state === 'menu') {
+      const a = 2.3 + Math.sin(this.t * 0.22) * 0.35;
+      const r = portrait ? 8.2 : 7.4;
+      px = Math.sin(a) * r; py = 2.6; pz = Math.cos(a) * r;
+      lx = 0; ly = 1.5; lz = 0; fov = portrait ? 46 : 44;
+    } else if (this.state === 'dying' || this.state === 'over' || this.state === 'reviving') {
+      px = this.x * 0.5 + 3.4; py = 3.8; pz = 6.8; lx = this.x; ly = 1.4; lz = 1.0; fov = portrait ? 58 : 62;
+    } else if (this.state === 'victory') {
+      const a = -0.9 + this.victoryT * 0.5; px = this.x + Math.sin(a) * 5.5; py = 2.6; pz = Math.cos(a) * 5.5; lx = this.x; ly = 1.8; lz = 0; fov = portrait ? 55 : 60;
+    } else {
+      const k = portrait ? 1 : 1.02;
+      const off = portrait ? 1.35 : 1.6;
+      px = this.x * 0.4 + off; py = (5.3 + this.y * 0.45) * k; pz = 8.6 * k;
+      lx = this.x * 0.5 + off * 0.25; ly = 0.9 + this.y * 0.95; lz = -14;
+      fov = (portrait ? 60 : 64) + (this.store.data.settings.dynFov && !this.reducedMotion ? Math.max(0, this.speed - 15) * 0.25 : 0);
+    }
+    const kk = Math.min(1, dt * (this.state === 'menu' ? 2.5 : 5));
+    _v.set(px, py, pz); this.camPos.lerp(_v, kk);
+    _v.set(lx, ly, lz); this.camLook.lerp(_v, kk);
+    this.shake = Math.max(0, this.shake - dt * 1.6);
+    const s = (this.store.data.settings.shake && !this.reducedMotion) ? this.shake * this.shake * 0.35 : 0;
+    this.camera.position.set(this.camPos.x + (Math.random() - 0.5) * s, this.camPos.y + (Math.random() - 0.5) * s, this.camPos.z);
+    this.camera.lookAt(this.camLook);
+    this.fov += (fov - this.fov) * Math.min(1, dt * 3);
+    if (Math.abs(this.camera.fov - this.fov) > 0.05) { this.camera.fov = this.fov; this.camera.updateProjectionMatrix(); }
+  }
+
+  // ------------------------------------------------------------------ skins
+  applySkin() {
+    const skin = this.store.data.skins.active;
+    const H = this.hero;
+    const leo = Tex.leopard();
+    const tint = skin === 'gold' ? '#ffe9a8' : skin === 'simorgh' ? '#b8fff0' : '#ffffff';
+    H.torso.children.forEach((c) => { if (c.isMesh && c.material && c.material.map === leo) c.material.color.set(tint); });
+  }
+}
+
+/** combineInto: merge a blessing's effect into an existing bag (same rules as combineEffects). */
+function combineInto(eff, blessing) {
+  if (!blessing?.effect) return eff;
+  for (const k of Object.keys(blessing.effect)) {
+    const v = blessing.effect[k];
+    if (k === 'coinMultiplier') eff.coinMultiplier *= v;
+    else if (k === 'guardCharges' || k === 'freeRevive' || k === 'safeLaneHint') eff[k] = Math.max(eff[k], v);
+    else eff[k] += v;
+  }
+  return eff;
+}

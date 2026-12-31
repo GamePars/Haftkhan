@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f1536">
+<title>هفت‌خان | رستم و رخش در راه مازندران</title>
+<link rel="stylesheet" href="./src/ui/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="c"></canvas>
+
+  <!-- ======================= HUD (DOM built by src/ui/hud.js) ======================= -->
+  <div id="hud" class="hidden"></div>
+
+  <!-- ======================= MENU ======================= -->
+  <div id="screen-menu" class="screen menu-screen">
+    <div class="menu-top">
+      <div class="title">هفت‌خان</div>
+      <div class="subtitle">رستم و رخش در راه مازندران</div>
+      <div class="menu-stats">
+        <div><span>بهترین امتیاز</span><b id="menu-best">۰</b></div>
+        <div><span>بهترین خان</span><b id="menu-khan">—</b></div>
+        <div><span>پیروزی</span><b id="menu-wins">۰</b></div>
+        <button id="btn-rakhsh" type="button" class="menu-stat-interactive"><span>پیوند رخش</span><b id="menu-rakhsh-bond">۰ / ۵</b></button>
+      </div>
+    </div>
+    <div class="menu-hero-space"></div>
+    <div class="menu-bottom">
+      <div class="wallet">
+        <span class="chip"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e9b949" stroke="#9a6a12" stroke-width="1.5"/></svg><b id="menu-coins">۰</b></span>
+        <span class="chip"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2l6 6-6 14L6 8z" fill="#7be0ff" stroke="#2a8aa8" stroke-width="1.2"/></svg><b id="menu-gems">۰</b></span>
+        <button id="btn-account" class="chip chip-btn"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="account-label">مهمان</span></button>
+      </div>
+      <button id="btn-start" class="btn primary big">آغاز سفر</button>
+      <div class="menu-grid">
+        <button class="tile" data-open="map"><span class="tile-ico">🗺️</span><span>نقشهٔ خان‌ها</span></button>
+        <button class="tile" data-open="upgrades"><span class="tile-ico">⚔️</span><span>رستم‌نامه</span><i id="badge-upgrades"></i></button>
+        <button class="tile" data-open="missions"><span class="tile-ico">📜</span><span>مأموریت‌ها</span><i id="badge-missions"></i></button>
+        <button class="tile" data-open="codex"><span class="tile-ico">📚</span><span>شاهنامه‌نامه</span></button>
+        <button class="tile" data-open="shop"><span class="tile-ico">🛍️</span><span>فروشگاه</span></button>
+        <button class="tile" data-open="leaderboard"><span class="tile-ico">🏆</span><span>جدول امتیازها</span></button>
+        <button class="tile" data-open="settings"><span class="tile-ico">⚙️</span><span>تنظیمات</span></button>
+      </div>
+      <div class="controls key-only">
+        <div><kbd>→ ←</kbd><span>جابه‌جایی</span></div><div><kbd>↑ / Space</kbd><span>پرش</span></div><div><kbd>↓</kbd><span>خم شدن</span></div><div><kbd>F</kbd><span>کنش آزمون</span></div><div><kbd>P</kbd><span>توقف</span></div>
+      </div>
+      <div class="version">نسخهٔ ۲٫۱ · ساخته‌شده با عشق به شاهنامه</div>
+    </div>
+  </div>
+
+  <!-- ======================= MODE SELECT ======================= -->
+  <div id="screen-mode" class="screen hidden">
+    <div class="panel">
+      <div class="toranj">✦</div>
+      <h2>چگونه سفر می‌کنی؟</h2>
+      <div class="mode-grid">
+        <button class="mode-card primary-card" id="btn-mode-campaign"><span class="mode-ico">⛰</span><span class="mode-title">سفر هفت‌خان</span><span class="mode-desc" id="mode-campaign-desc">هفت خان پیاپی؛ هر خان آزمونی دارد و از همان‌جا که مانده‌ای ادامه می‌دهی.</span><span class="mode-meta" id="mode-campaign-meta"></span></button>
+        <button class="mode-card" id="btn-mode-endless"><span class="mode-ico">∞</span><span class="mode-title">بی‌پایان</span><span class="mode-desc">خان‌ها چرخه‌ای تکرار می‌شوند و سختی بالا می‌رود؛ رکوردت را بساز.</span><span class="mode-meta" id="mode-endless-meta"></span></button>
+      </div>
+      <button id="btn-mode-close" class="btn secondary">بازگشت</button>
+    </div>
+  </div>
+
+  <!-- ======================= CAMPAIGN MAP ======================= -->
+  <div id="screen-map" class="screen hidden">
+    <div class="panel wide">
+      <div class="meta-head"><button class="icon-btn back" id="btn-map-close">✕</button><h2>نقشهٔ هفت‌خان</h2><div class="wallet mini"><span class="chip"><b id="map-progress"></b></span></div></div>
+      <p class="note">هر خان با پیروزی در آزمونش فتح می‌شود و خان بعدی را می‌گشاید. از هر خانِ گشوده می‌توانی دوباره سفر را آغاز کنی.</p>
+      <div id="map-grid" class="map-grid"></div>
+      <div id="map-detail" class="map-detail"></div>
+    </div>
+  </div>
+
+  <!-- ======================= PAUSE ======================= -->
+  <div id="screen-pause" class="screen hidden">
+    <div class="panel">
+      <div class="toranj">⏸</div>
+      <h2>سفر متوقف شد</h2>
+      <div class="stats" id="pause-stats"></div>
+      <button id="btn-resume" class="btn primary">ادامه</button>
+      <div class="row">
+        <button id="btn-restart" class="btn secondary">از نو</button>
+        <button id="btn-menu" class="btn secondary">منو</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= GAME OVER / RESULT ======================= -->
+  <div id="screen-over" class="screen hidden">
+    <div class="panel">
+      <div class="toranj" id="over-ornament">✦</div>
+      <h2 id="over-title">سپید دیو تو را گرفت</h2>
+      <div id="over-sub" class="subtitle"></div>
+      <div class="stats" id="over-stats"></div>
+      <div id="over-tip" class="tip hidden"></div>
+      <div id="over-detail" class="detail hidden"></div>
+      <div id="over-revive" class="revive hidden">
+        <button id="btn-revive-ad" class="btn teal">ادامهٔ سفر با تماشای ویدیو</button>
+        <button id="btn-revive-gems" class="btn secondary">ادامه با ۳ گوهر</button>
+      </div>
+      <div id="over-done" class="done-list"></div>
+      <div id="over-next" class="next hidden"></div>
+      <button id="btn-again" class="btn primary">دوباره</button>
+      <button id="btn-menu2" class="btn secondary">منو</button>
+    </div>
+  </div>
+
+  <!-- ======================= META SCREENS ======================= -->
+  <div id="screen-meta" class="screen hidden">
+    <div class="panel wide">
+      <div class="meta-head"><button class="icon-btn back" data-close>✕</button><h2 id="meta-title"></h2><div class="wallet mini"><span class="chip"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e9b949" stroke="#9a6a12" stroke-width="1.6"/></svg><b id="meta-coins">۰</b></span><span class="chip"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2l7 7-7 13L5 9z" fill="#7be0ff" stroke="#2a8aa8" stroke-width="1.4"/></svg><b id="meta-gems">۰</b></span></div></div>
+      <div id="meta-body" class="meta-body"></div>
+    </div>
+  </div>
+
+  <!-- ======================= DAILY REWARD ======================= -->
+  <div id="modal-daily" class="screen hidden">
+    <div class="panel">
+      <div class="toranj">✦</div>
+      <h2>جایزهٔ روزانه</h2>
+      <div class="subtitle" id="daily-streak"></div>
+      <div class="daily-grid" id="daily-grid"></div>
+      <button id="btn-claim" class="btn primary">دریافت جایزه</button>
+      <button id="btn-daily-close" class="btn secondary">بعداً</button>
+    </div>
+  </div>
+
+  <!-- ======================= RUN BLESSING ======================= -->
+  <div id="blessing-modal" class="screen hidden blessing-screen" role="dialog" aria-modal="true" aria-labelledby="blessing-heading">
+    <div class="panel blessing-panel">
+      <div class="toranj">✦</div>
+      <h2 id="blessing-heading">برکت این سفر را برگزین</h2>
+      <p class="subtitle" id="blessing-sub">این نیروی موقت تا پایان همین سفر همراه توست.</p>
+      <div id="blessing-held" class="blessing-held hidden"></div>
+      <div id="blessing-options" class="blessing-options"></div>
+      <button id="btn-blessing-back" class="btn secondary">بازگشت به منو</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# docker compose up -d  → api (8787) + PostgreSQL. Put Caddy/Nginx with TLS in front for production.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: haftkhan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME}
+      POSTGRES_DB: haftkhan
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U haftkhan"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DB_DRIVER: pg
+      DATABASE_URL: postgres://haftkhan:${POSTGRES_PASSWORD:-CHANGE_ME}@db:5432/haftkhan
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      OTP_SECRET: ${OTP_SECRET:?set OTP_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS}
+      SMS_PROVIDER: ${SMS_PROVIDER:-kavenegar}
+      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
+      ZARINPAL_MERCHANT_ID: ${ZARINPAL_MERCHANT_ID:-}
+      ZARINPAL_SANDBOX: ${ZARINPAL_SANDBOX:-false}
+      PAYMENT_CALLBACK_URL: ${PAYMENT_CALLBACK_URL:?set public callback url}
+      PAYMENT_RESULT_URL: ${PAYMENT_RESULT_URL:-haftkhan://payment/result}
+      BAZAAR_PACKAGE: ${BAZAAR_PACKAGE:-ir.haftkhan.app}
+      BAZAAR_API_SECRET: ${BAZAAR_API_SECRET:-}
+    ports:
+      - "8787:8787"
+    restart: unless-stopped
+volumes:
+  pgdata:

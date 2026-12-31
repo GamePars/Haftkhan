@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">هفت‌خان</string>
+    <string name="title_activity_main">هفت‌خان</string>
+    <string name="package_name">ir.haftkhan.app</string>
+    <string name="custom_url_scheme">ir.haftkhan.app</string>
+</resources>
