@@ -82,8 +82,12 @@ success|error|buy|tab)`. Every cue: layered, pitch-randomised ±4 %, short rever
 `MIX` (audio.js): `music` 1.12, `sfx` 0.7, reverb returns 0.5 / 0.4, limiter (DynamicsCompressor −4 dB, knee 6, ratio 12 —
 Chromium adds ≈ +1 dB makeup) then a soft-clip shaper with a 0.84 ceiling. `ZONE_TRIM` equalises the scenes (menu 2.55,
 khan1 1.93, khan2 1.52, khan3 2.3, khan4 2.15, khan5 1.26, khan6 1.33, khan7 1.67). Bus sends `BUS_SEND`, stereo placement
-`BUS_PAN`/`LEAD_PAN`. Result at the default volumes (music 0.6 / sfx 0.9): every scene −17…−19 LUFS integrated, true peak
-≤ −1.8 dBTP; SFX peaks between −5 and −25 dBFS. Target: music ≈ −18 LUFS ± 2, peaks < −1 dBTP.
+`BUS_PAN`/`LEAD_PAN`. Result at the default volumes (music 0.6 / sfx 0.9), measured on the WAV previews with ffmpeg ebur128:
+menu −18.8 · khan1 −19.0 · khan2 −17.2 · khan3 −18.3 · khan4 −18.7 · khan5 −18.8 · khan6 −18.1 · khan7 −18.7 LUFS;
+journey (crossfade + boss) −18.2 · boss trial (epic, intensity 0.9) −16.3 · epic −16.8 · calm −17.1; true peak ≤ −1.6 dBTP
+everywhere; SFX peaks between −4 and −24 dBFS. Target: music ≈ −18 LUFS ± 2, peaks < −1 dBTP. Phone speakers: every
+scene keeps its melodic content in 200–1200 Hz (the Div cave was re-balanced for this: lead in the mid register, choir
+and drone low, icy celesta sparkles).
 
 ## 5. How to tune
 
