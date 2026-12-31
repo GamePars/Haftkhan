@@ -114,8 +114,7 @@ export function makeSuite(rng, style = 'random', zone = 0) {
     tempo: rng.range(0.94, 1.08) * bias.tempo,
     meters, drumVariant: drums,
     bassLoop: BASS_LOOPS[rng.int(0, BASS_LOOPS.length - 1)], chord: CHORD_TYPES[rng.int(0, CHORD_TYPES.length - 1)],
-    arpDir: rng.chance(0.5) ? 1 : -1, lead: {}, octShift: rng.chance(0.25) ? 1 : 0,
-    humanise: rng.range(0.6, 1.3), color: rng.range(0.85, 1.15),
+    arpDir: rng.chance(0.5) ? 1 : -1, lead: {}, humanise: rng.range(0.6, 1.3), // arpDir: arpeggio direction; humanise: timing jitter strength
     maqamLabel: maqam.name,
   };
 }
@@ -139,8 +138,7 @@ export function zonePlan(suite, zone, rng) {
     drumsLevel: Math.min(1.2, drums.reduce((a, d) => a + d.level, 0) * bias.drums),
     density: clamp01(mood.density + bias.density), energy: clamp01(mood.energy + bias.energy), lilt: mood.lilt, rest: mood.rest,
     ist: mood.ist, rangeLow: mood.rangeLow, rangeHigh: mood.rangeHigh, orn,
-    bassLoop: suite.bassLoop, chord: suite.chord, arpDir: suite.arpDir, octShift: suite.octShift, humanise: suite.humanise,
-    color: suite.color * (1 + bias.energy * 0.4),
+    bassLoop: suite.bassLoop, chord: suite.chord, arpDir: suite.arpDir, humanise: suite.humanise,
   };
 }
 

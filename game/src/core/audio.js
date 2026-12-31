@@ -195,7 +195,7 @@ export class AudioEngine {
   }
   stopMusic() {
     if (!this.playing) return;
-    this.playing = false; clearInterval(this.timer); this.timer = null;
+    this.playing = false; // the scheduler keeps running until the last fade has been disposed (see _tick)
     const now = this.now();
     for (const L of this.layers) if (!L.fading) { L.fading = true; L.fadeEnd = now + FADE.stop; this._ramp(L.gain.gain, this._levelAt(L, now), 0, now, FADE.stop); }
     if (this.offline) this._scheduleUntil(now + FADE.stop + 0.2);
