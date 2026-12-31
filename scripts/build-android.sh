@@ -63,5 +63,6 @@ cd "$ROOT/game/android"
 chmod +x gradlew && ./gradlew --no-daemon assembleDebug
 OUT="$ROOT/game/android/app/build/outputs/apk/debug/app-debug.apk"
 mkdir -p "$ROOT/game/android/app/build/outputs/apk/release"
-cp "$OUT" "$ROOT/game/android/app/build/outputs/apk/release/haft-khan-2.1.0-debug.apk"
+VER="$(node -p "require('$ROOT/game/package.json').version")"
+cp "$OUT" "$ROOT/game/android/app/build/outputs/apk/release/haft-khan-$VER-debug.apk"
 ls -la "$OUT" && echo "APK: $OUT"
