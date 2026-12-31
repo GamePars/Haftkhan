@@ -9,8 +9,10 @@ toon shader (rim + sun specular).
 ```
 blender --background --factory-startup --python-exit-code 1 --python blender/world/build_all.py -- [filter]
 python3 blender/world/registry.py          # regenerates game/src/gfx/models.props.js (import + register)
-python3 scripts/preview_glb.py --glb game/src/assets/models/props/<m>.glb --views game,front,side --extra '&outline=0&grid=0' --start-server --out /tmp/world-prev
+python3 scripts/preview_glb.py --glb game/src/assets/models/props/<m>.glb --glb ... --views front,back,game,side --start-server --out /tmp/world-prev
+python3 blender/world/build_all.py            # (inside Blender) → BUILD_ALL {models, tris, bytes} budget line
 ```
+Filters are substrings: `... build_all.py -- lintel sandblock` rebuilds only the matching models.
 Headless rendering also works here (Workbench/Cycles, see `work/tools/mesa-egl`), but the in-engine preview is the judge.
 
 ## Files
@@ -19,6 +21,7 @@ Headless rendering also works here (Workbench/Cycles, see `work/tools/mesa-egl`)
 | `lib.py` | toolkit: bmesh primitives (`cube/cone/cyl/sphere/ico/torus/lathe/tube/strip/polygon/rock/blob`), `bevel`, `jitter`, transforms `M/T`, `P.add` (register + smooth/sharp shading), `P.paint` (per-vertex colours, averaged normal), painters (`p_uniform/p_gradient/p_noise/p_bark/p_rings/p_strata/p_brick/p_checker`, `ao`, `top_light`, `darken`, `lighten`), colours (`hexc` sRGB→linear, `mix`, `shade`, `em` HDR emissive), armature helpers (`armature`, `skin`), `finish` (join, bake, export) |
 | `obstacles.py` | the 33 obstacles of the seven khans (`ob_*.glb`), 2 rigged (banner gate, div soldier) |
 | `deco.py` | set dressing (`de_*.glb`): trees, rocks, ruins, camp, gate, curb, near-road plants |
+| `obstacles.py` helpers | painters (`stone/sandstone/brick/wood/iron/cloth/leafy/ice/crystal`), `posts/beam/rod/slab/blob_at`, `star_pts` (شمسه inlays), `cloth_grid`, `wheel`, `banner_rig`, `soldier_rig` |
 | `examples.py` | the exemplar recipe (`de_column`) + module pattern |
 | `pickups.py` | `pu_feather`, `pu_mace`, `pu_goblet` |
 | `build_all.py`, `registry.py` | build everything / regenerate the game registry |
@@ -28,9 +31,12 @@ Headless rendering also works here (Workbench/Cycles, see `work/tools/mesa-egl`)
   glTF export (Y-up) maps Blender `(x, y, z)` → three `(x, z, −y)`.
 - Colours are **sRGB hex** through `hexc()` (stored linear). Natural shapes get `jitter`/`rock`/`blob`; every hard
   edge is bevelled; `P.add(bm, sharp=deg)` marks edges sharper than `deg` as hard edges.
-- **Emissive parts** (brew, flames, crystals, glow): paint with `lib.em(colour, k)` — the colour is stored HDR
-  (channels > 3) and the game's `vcMaterial` turns it into emissive light. The in-engine preview shows those areas
-  blown-out white (it uses the plain toon material); judge them in-game.
+- **Emissive parts** (brew, flames, crystals, glow): paint with `lib.em(colour, k)` — glTF COLOR_0 is a VEC3 without
+  alpha, so "emissive" is encoded as `3 + channel * k` and the game's `vcMaterial` decodes it (albedo + emissive +
+  a fog-resistant glow). The in-engine preview shows those areas blown-out white (it uses the plain toon
+  material); judge them in-game.
+- Far readability: obstacle material carries a distance rim (`vcMaterial({ aerial })`) applied after the fog, so
+  silhouettes keep a light edge at 60 m.
 - `P.paint(ob, fn)` writes one colour per vertex (evaluated with the averaged vertex normal → no vertex splitting,
   small files). `per_face=True` gives crisp facets/tiles (bricks) at 3× the vertex count.
 - Rigs: `lib.armature(name, [(bone, head, tail, parent)...])` + `lib.skin(mesh, arm, {bone: fn(co)})`; the game

@@ -121,6 +121,11 @@ def rod(p0, p1, r, painter, n=6, r1=None, cap=True):
     o = P.add(bm, name="rod", sharp=70); P.paint(o, painter); return o
 
 
+def star_pts(cx, cz, r_out, r_in, points=8, rot=0.0):
+    """x/z outline of an n-pointed star (شمسه) with alternating radii, for lib.polygon on an XZ face"""
+    return [(cx + (r_out if i % 2 == 0 else r_in) * math.cos(rot + i * math.pi / points), cz + (r_out if i % 2 == 0 else r_in) * math.sin(rot + i * math.pi / points)) for i in range(2 * points)]
+
+
 def blob_at(x, y, z, r, painter, squash=(1, 1, 1), seed=1, sub=2, amp=0.14, freq=1.6):
     bm = lib.blob(r, sub, amp, freq, seed=seed, squash=squash)
     T(bm, M(pos=(x, y, z)))
@@ -264,10 +269,10 @@ def ob_sandblock():
         if v.co.x > 0.95 and v.co.z > 0.85: v.co.x -= 0.08; v.co.z -= 0.05
     blk = P.add(b, name="block", sharp=45); P.paint(blk, sp)
     # carved band + inlaid 8-point star (flat star polygon on the −Y face)
-    st = lib.polygon([(0.32 * math.cos(a), 0.47 + 0.32 * math.sin(a)) for a in [i * math.pi / 8 for i in range(16)]], 0.03)
+    st = lib.polygon(star_pts(0, 0.47, 0.34, 0.17), 0.03)
     T(st, M(pos=(0, -0.635, 0)))
     P.paint(P.add(st, name="inlay", sharp=30), lib.p_uniform(teal))
-    st2 = lib.polygon([(0.17 * math.cos(a + math.pi / 8), 0.47 + 0.17 * math.sin(a + math.pi / 8)) for a in [i * math.pi / 8 for i in range(16)]], 0.035)
+    st2 = lib.polygon(star_pts(0, 0.47, 0.17, 0.085, rot=math.pi / 8), 0.035)
     T(st2, M(pos=(0, -0.655, 0)))
     P.paint(P.add(st2, name="inlay2", sharp=30), lib.p_uniform(lapis))
     core = lib.cone(0.09, 0.09, 0.04, 12); T(core, M(pos=(0, -0.67, 0.47), rot=(math.pi / 2, 0, 0)))
@@ -314,7 +319,7 @@ def ob_lintel():
         slab(0.6, 0.6, 0.08, lib.p_uniform(teal), z0=2.77, x=x, bevel_=0.02) # tile band
     l = slab(3.3, 0.6, 0.6, sp, z0=3.07, y=0.0, bevel_=0.05)               # lintel
     # carved device on the −Y face
-    st = lib.polygon([(0.3 * math.cos(a), 3.37 + 0.3 * math.sin(a)) for a in [i * math.pi / 8 for i in range(16)]], 0.03)
+    st = lib.polygon(star_pts(0, 3.37, 0.3, 0.15), 0.03)
     T(st, M(pos=(0, -0.31, 0)))
     P.paint(P.add(st, name="device", sharp=30), lib.p_uniform(teal))
     # crack line: a dark thin wedge at the corner
@@ -546,7 +551,7 @@ def ob_veilframe():
     veil = bmesh_mesh_strip([(-1.0, 0.0, 2.3), (-0.5, 0.05, 2.26), (0, 0.0, 2.32), (0.5, -0.05, 2.27), (1.0, 0.0, 2.31)], [(-1.05, 0, 3.08), (-0.5, 0, 3.1), (0, 0, 3.12), (0.5, 0, 3.1), (1.05, 0, 3.08)])
     def veilstrip(co, n):
         k = 0.5 + 0.5 * math.sin(co.x * 9 + co.z * 7)
-        c = mix(em(hexc('#b06bff'), 0.35), em(hexc('#e0b0ff'), 0.9), k ** 2)
+        c = mix(em(hexc('#b06bff'), 0.12), em(hexc('#e0b0ff'), 0.4), k ** 2)
         return c
     P.paint(P.add(veil, name="veil", sharp=80), veilstrip)
     # tassels along the bottom
@@ -774,7 +779,7 @@ def ob_chariot():
     P.paint(P.add(body, name="body", sharp=45), rp)
     back = bevel(lib.cube(), 0.05, 2); T(back, M(pos=(0, 0.6, 1.45), rot=(-0.15, 0, 0), scale=(1.5, 0.1, 0.6)))
     P.paint(P.add(back, name="back"), rp)
-    dev = lib.polygon([(0.2 * math.cos(a), 1.0 + 0.2 * math.sin(a)) for a in [i * math.pi / 8 for i in range(16)]], 0.03)
+    dev = lib.polygon(star_pts(0, 1.0, 0.2, 0.1), 0.03)
     T(dev, M(pos=(0, -0.42, 0)))
     P.paint(P.add(dev, name="device", sharp=30), red)
     # shafts pointing toward the player (−Y)
@@ -784,7 +789,7 @@ def ob_chariot():
     rod((-0.5, -2.3, 0.5), (0.5, -2.3, 0.5), 0.04, wp, n=6)  # yoke
     # tall banner pole so the chariot reads as a full blocker (3.2 m)
     rod((0.55, 0.55, 0.6), (0.55, 0.6, 3.2), 0.035, wp, n=5)
-    flag = cloth_grid(0.0, 0.7, 3.15, 2.55, 4, 2, red)
+    flag = cloth_grid(0.7, 0.6, 3.15, 0.0, 4, 2, 0.03)
     T(flag, M(pos=(0.57, 0.6, 0), rot=(0, 0, -math.pi / 2)))
     P.paint(P.add(flag, name="flag", sharp=80), red)
     # scythes on the axle ends
@@ -1039,7 +1044,7 @@ def ob_stonebeam():
     bm = bevel(lib.cube(), 0.05, 2); T(bm, M(pos=(0, 0, 2.66), scale=(3.2, 0.55, 0.9)))
     P.paint(P.add(bm, name="beam", sharp=45), sp)
     for x in (-0.9, 0.0, 0.9):  # carved girih squares on the −Y face
-        st = lib.polygon([(x + 0.17 * math.cos(a + math.pi / 8), 2.66 + 0.17 * math.sin(a + math.pi / 8)) for a in [i * math.pi / 4 for i in range(8)]], 0.03)
+        st = lib.polygon(star_pts(x, 2.66, 0.17, 0.085), 0.03)
         T(st, M(pos=(0, -0.29, 0)))
         P.paint(P.add(st, name="inlay", sharp=30), lib.p_uniform(teal))
     snow = lib.p_noise(hexc('#f4f9ff'), hexc('#d8e6f5'), scale=5, seed=3)

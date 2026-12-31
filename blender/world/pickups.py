@@ -22,7 +22,7 @@ def pu_feather():
         c = mix(o1, o2, (co.z + 0.2) / 0.95)
         c = mix(c, teal, max(0.0, (co.z - 0.6) / 0.15) * 1.2)
         c = lib.darken(c, n, 0.25)
-        return em(c, 0.35)
+        return em(c, 0.1)   # barely glowing: the vane keeps its orange→gold colour; only the quill tip glows
     P.paint(P.add(vane, name="vane", sharp=80), vp)
     # quill tip glow
     tip = lib.cone(0.012, 0.0, 0.1, 5); T(tip, M(pos=(0, 0, 0.5)))

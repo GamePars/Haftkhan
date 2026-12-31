@@ -9,7 +9,7 @@ import { vcMaterial, coinMaterial, toon, geo, mesh, basic, GOLD, STEEL } from '.
 import Tex from '../gfx/textures.js';
 import '../gfx/models.props.js'; // registers every props/*.glb
 
-const VC = vcMaterial({ rim: 0.36 });
+const VC = vcMaterial({ rim: 0.36, aerial: 0.3 });   // + distance rim: silhouettes stay readable at 60 m
 
 // [variant][model] per zone index
 const LOW = [['ob_log', 'ob_thornbush'], ['ob_sandblock', 'ob_drywell'], ['ob_tailcoil', 'ob_tailcoil_b'], ['ob_cauldron', 'ob_giantmushroom'], ['ob_fence', 'ob_cart'], ['ob_weaponrack', 'ob_torchstand'], ['ob_millstone', 'ob_iceblock']];

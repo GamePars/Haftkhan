@@ -185,6 +185,8 @@ export class World {
     for (let i = 0; i < 7; i++) this.birdData.push({ x: (br() - 0.5) * 40, y: 16 + br() * 12, z: -40 - br() * 160, ph: br() * 6.28, s: 0.8 + br() * 0.5 });
 
     this._m4 = _m4; this._q = _q; this._e = _e; this._s = _s; this._v = _v;
+    // everything added so far belongs to the world (QA can isolate the world's draw calls); pools are tagged in setZone
+    for (const o of scene.children) o.userData.hkWorld = true;
     this.setZone(0, true);
     this.applyLight();
   }
@@ -261,7 +263,8 @@ export class World {
   }
 
   setZone(i, immediate) {
-    this.zone = i; const z = ZONES[i]; this.target = z;
+    // the blend target is a COPY of the zone table entry: rig values are written into it (never into ZONES)
+    this.zone = i; const z = ZONES[i]; this.target = Object.assign({}, z);
     this.sky.apply(z, immediate);
     const col = { fog: z.fog, light: z.light, hemiSky: z.hemiSky, hemiGround: z.hemiGround, fill: z.fill || '#9fc0ff', track: z.track, curb: z.curb, mtnFar: z.mtnFar, mtnMid: z.mtnMid || z.mtnNear, mtnNear: z.mtnNear, hill: z.mtnMid || z.mtnNear };
     for (const k of BLEND_KEYS) {
@@ -275,6 +278,10 @@ export class World {
     Object.assign(this.prev, { fogNear: this.fog.near, fogFar: this.fog.far, lightI: this.lit.sun, hemiI: this.lit.hemi, fillI: this.lit.fill });
     this.target.lightI = (z.lightI ?? 1) * KEY_LIGHT; this.target.hemiI = z.hemiI ?? 0.46; this.target.fillI = z.fillI ?? 0.25;
     this.blend = immediate ? 1 : 0;
+    if (immediate) { // the blend loop is skipped, so the rig must jump to the target values here
+      this.fog.near = z.fogNear ?? 55; this.fog.far = z.fogFar ?? 300;
+      this.lit.sun = this.target.lightI; this.lit.hemi = this.target.hemiI; this.lit.fill = this.target.fillI;
+    }
 
     // ground texture crossfade (top layer fades in over 3 s)
     if (immediate) {
@@ -300,6 +307,7 @@ export class World {
     for (const p of this.pools) { if (!immediate && p.live > 0) { p.retire(); this.oldPools.push(p); } else p.dispose(); }
     this.pools = poolsFor(z, this.quality, 1000 + i * 31);
     for (const p of this.pools) {
+      p.mesh.userData.hkWorld = true;
       this.scene.add(p.mesh);
       if (immediate) p.fill(VIEW_LEN);
       else for (let k = 0; k < p.spec.n; k++) p.spawn(-VIEW_LEN + 10 - k * 12);
@@ -475,7 +483,7 @@ export class World {
       const d = this.dData[i];
       if (d.life > 0) continue;
       k++;
-      d.life = 0.7 + Math.random() * 0.6; d.s = 0.6 + Math.random() * 0.9;
+      d.life = 0.7 + Math.random() * 0.6; d.s = 0.8 + Math.random() * 0.9;
       d.p.set(pos.x + (Math.random() - 0.5) * 1.1, Math.max(0.1, pos.y + (Math.random() - 0.4) * 1.0), pos.z + (Math.random() - 0.5) * 1.1);
       d.v.set((Math.random() - 0.5) * 9, 4 + Math.random() * 7, (Math.random() - 0.5) * 6 - 2);
       d.r.set(Math.random() * 3, Math.random() * 3, 0);

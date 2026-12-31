@@ -109,18 +109,25 @@ export function tickMaterials(t, dt) {
  * Vertex-coloured Blender prop material (see blender/world/lib.py): colours are linear vertex colours; parts whose
  * colour channels exceed 3.0 are emissive (the game decodes them as albedo + emissive). Built on stylize.js' toon
  * shader (rim + sun specular, one program for all props).
- * o: { rim, rimColor, spec, emissive }
+ * o: { rim, rimColor, spec, emissive, aerial }  — aerial: strength of a distance rim (0..1): beyond ~25 m the
+ * silhouette edges gain a light edge that fog does not erase, so obstacles stay readable at 60 m.
  */
 export function vcMaterial(o = {}) {
   const base = stylized('#ffffff', { vertexColors: true, rim: o.rim ?? 0.3, rimColor: o.rimColor, spec: o.spec ?? 0.12, gradient: o.gradient || 'smooth' });
   const m = base.clone();
   m.name = 'hkvc';
-  const u = { uEmis: { value: o.emissive ?? 1.0 }, uTime: SHARED_TIME, uWind: { value: 0 }, uH: { value: 1 } };
+  const u = { uEmis: { value: o.emissive ?? 1.0 }, uTime: SHARED_TIME, uWind: { value: 0 }, uH: { value: 1 }, uAerial: { value: o.aerial ?? 0 } };
   m.onBeforeCompile = (shader) => {
     base.onBeforeCompile(shader);
     Object.assign(shader.uniforms, u);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uEmis; uniform float uWind; uniform float uH; uniform float uTime;')
+      .replace('#include <common>', `#include <common>
+        uniform float uEmis; uniform float uWind; uniform float uH; uniform float uTime; uniform float uAerial;
+        #ifdef USE_FOG
+          #define hkDepth(d) (d)
+        #else
+          #define hkDepth(d) 0.0
+        #endif`)
       .replace('#include <color_fragment>', `
         vec3 hkVc = vColor; float hkF = step(1.5, max(hkVc.r, max(hkVc.g, hkVc.b)));
         vec3 hkAlbedo = hkVc - hkF * 3.0;
@@ -131,7 +138,14 @@ export function vcMaterial(o = {}) {
         // emissive parts stay readable through the haze: add a faint glow that fog cannot fully erase
         #ifdef USE_FOG
           gl_FragColor.rgb += hkAlbedo * hkF * uEmis * 0.12 * (1.0 - fogFactor) * smoothstep(0.35, 0.9, fogFactor);
-        #endif`);
+        #endif
+        // aerial rim (applied after the fog): distant silhouettes keep a light edge
+        {
+          vec3 hkAn = normalize( normal ); vec3 hkAv = normalize( vViewPosition );
+          float hkAr = pow( 1.0 - clamp( dot( hkAn, hkAv ), 0.0, 1.0 ), 2.2 );
+          float hkAd = smoothstep( 22.0, 70.0, hkDepth( vFogDepth ) );
+          gl_FragColor.rgb += uRimColor * hkAr * hkAd * uAerial;
+        }`);
     m.userData.style = base.userData.style;
   };
   m.customProgramCacheKey = () => 'hkvc';
