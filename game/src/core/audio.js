@@ -1,154 +1,275 @@
-// Web Audio: synthesised santur-like music (Shur-flavoured scale, 6/8) and sound effects. No audio files.
+// Web Audio for Haft Khan 2.2: generative Persian-modal music (audio/sequencer.js drives audio/instruments.js) and
+// sound effects (audio/sfx.js). No audio files. The 2.1 API is kept (ensure/resume/suspend/play/startMusic/stopMusic/
+// setMuted/setVolumes/muted/intensity); new: setZone/setBoss/setScene/ui/MUSIC_STYLES. The engine can be built on an
+// OfflineAudioContext (new AudioEngine(settings, { context, seed })) for QA renders and WAV previews.
+import { createRng, hashSeed, randomSeed, clamp } from './audio/rng.js';
+import { MUSIC_STYLES, normalizeStyle, makeSuite, zonePlan } from './audio/suites.js';
+import { MusicLayer } from './audio/sequencer.js';
+import { createKit } from './audio/instruments.js';
+import { impulseBuffer } from './audio/reverb.js';
+import { createSfx } from './audio/sfx.js';
+
+const TICK_MS = 60; // scheduler period
+const LOOKAHEAD = 0.3; // seconds scheduled ahead of the clock
+const FADE = { zone: 1.8, scene: 2.2, in: 0.8, stop: 0.6 }; // crossfades (≥ 1.5 s between suites / zones)
+const BUS_SEND = { lead: 0.28, accomp: 0.22, pad: 0.45, drone: 0.08, bass: 0.05, brass: 0.45, celesta: 0.4, harp: 0.35, drums: 0.12, boss: 0.3 }; // reverb send per bus
+const DRUM_TRIM = { tombak: 1, def: 0.75, davul: 1 };
+// stereo placement: one panner per (layer × bus) — per-voice panners cost more than the oscillators
+const BUS_PAN = { lead: -0.08, accomp: 0.28, pad: 0, drone: 0, bass: 0, brass: 0.15, celesta: -0.45, harp: 0.4, drums: 0, boss: 0 };
+const LEAD_PAN = { ney: -0.08, santur: 0.15, tar: -0.2, strings: 0, horn: 0.15, celesta: -0.3 };
+// Loudness trim per scene (zone −1 = menu) so every khan sits at the same loudness, then the global gain. Peaks: the
+// DynamicsCompressor is a gentle limiter (Chromium adds ≈ +1 dB makeup at these settings); a soft-clip shaper after it
+// keeps the true peak below −1 dBTP for any input.
+export const ZONE_TRIM = { '-1': 2.55, 0: 1.93, 1: 1.52, 2: 2.3, 3: 2.15, 4: 1.26, 5: 1.33, 6: 1.67 };
+export const MIX = { music: 1.12, sfx: 0.7, revMusic: 0.5, revSfx: 0.4, limit: { threshold: -4, knee: 6, ratio: 12, attack: 0.002, release: 0.12 }, ceiling: 0.84 };
+
 export class AudioEngine {
-  constructor(settings) {
-    this.ctx = null;
-    this.musicVol = settings.music ?? 0.6;
-    this.sfxVol = settings.sfx ?? 0.9;
-    this.muted = false;
-    this.playing = false;
-    this.step = 0; this.nextT = 0; this.timer = null; this.intensity = 0;
-    this.noiseBuf = null;
+  constructor(settings = {}, opts = {}) {
+    this.settings = settings || {};
+    this.musicVol = this.settings.music ?? 0.6; this.sfxVol = this.settings.sfx ?? 0.9;
+    this.muted = false; this.playing = false;
+    this.ctx = null; this.kit = null; this.layers = []; this.timer = null;
+    this.scene = 'menu'; this.zone = 0; this.boss = false; this.suite = null;
+    this.style = normalizeStyle(this.settings.musicStyle);
+    this.seed = opts.seed ?? randomSeed(); this.rng = createRng(hashSeed(this.seed, 'engine'));
+    this.sfxRng = createRng(hashSeed(this.seed, 'sfx'));
+    this._intensity = 0; this._intT = -1;
+    this.offline = !!opts.context; this.offlineNow = 0; this._layerN = 0;
+    this.stats = { notes: 0, log: [] };
+    this._userPaused = false; this._onVis = null;
+    this.MUSIC_STYLES = MUSIC_STYLES;
+    if (opts.context) { this.ctx = opts.context; this._build(); }
+  }
+
+  // ---- graph ------------------------------------------------------------------------------------------
+  _build() {
+    const c = this.ctx;
+    this.master = c.createGain(); this.master.gain.value = 1;
+    this.limiter = c.createDynamicsCompressor(); // gentle limiter on the peaks (no hard clipping)
+    this.limiter.threshold.value = MIX.limit.threshold; this.limiter.knee.value = MIX.limit.knee; this.limiter.ratio.value = MIX.limit.ratio; this.limiter.attack.value = MIX.limit.attack; this.limiter.release.value = MIX.limit.release;
+    this.master.connect(this.limiter);
+    this.safety = c.createWaveShaper(); // soft clip: linear below 0.6, asymptotic to MIX.ceiling (≈ −1 dBFS)
+    { const n = 4096, curve = new Float32Array(n), A = 0.6, B = MIX.ceiling - 0.6; for (let i = 0; i < n; i++) { const x = Math.abs((i * 2) / (n - 1) - 1) * 2; const y = x < A ? x : A + B * (1 - Math.exp(-(x - A) / B)); curve[i] = Math.sign((i * 2) / (n - 1) - 1) * y / 2; } this.safety.curve = curve; this.safety.oversample = '2x'; }
+    this.masterHalf = c.createGain(); this.masterHalf.gain.value = 0.5; this.masterOut = c.createGain(); this.masterOut.gain.value = 2;
+    this.master.connect(this.masterHalf); this.masterHalf.connect(this.safety); this.safety.connect(this.masterOut); this.masterOut.connect(c.destination);
+    this.duck = c.createGain(); this.duck.gain.value = 1; this.duck.connect(this.master); // pause duck for the music (and its reverb)
+    this.music = c.createGain(); this.music.gain.value = this.musicVol * MIX.music; this.music.connect(this.duck);
+    this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVol * MIX.sfx; this.sfx.connect(this.master);
+    this.kit = createKit(c);
+    // reverb bus: a hall for the music, a room for the effects (both from generated impulses)
+    this.revMusicIn = c.createGain(); this.revMusicIn.gain.value = this.musicVol;
+    this.convMusic = c.createConvolver(); this.convMusic.buffer = impulseBuffer(c, { seconds: 2.8, decay: 2.6, seed: 11 });
+    this.revMusicOut = c.createGain(); this.revMusicOut.gain.value = MIX.revMusic;
+    this.revMusicIn.connect(this.convMusic); this.convMusic.connect(this.revMusicOut); this.revMusicOut.connect(this.duck);
+    this.revSfxIn = c.createGain(); this.revSfxIn.gain.value = this.sfxVol;
+    this.convSfx = c.createConvolver(); this.convSfx.buffer = impulseBuffer(c, { seconds: 0.55, decay: 0.45, seed: 23, taps: 5 });
+    this.revSfxOut = c.createGain(); this.revSfxOut.gain.value = MIX.revSfx;
+    this.revSfxIn.connect(this.convSfx); this.convSfx.connect(this.revSfxOut); this.revSfxOut.connect(this.master);
+    this.sfxUnit = createSfx(this.kit, c, { dry: this.sfx, wet: this.revSfxIn }, this.sfxRng);
+    if (!this.offline && typeof document !== 'undefined') {
+      this._onVis = () => {
+        if (document.hidden) { if (this.ctx.state === 'running') this.ctx.suspend(); }
+        else if (!this._userPaused) { if (this.ctx.state !== 'running') this.ctx.resume(); this._rebase(); }
+      };
+      document.addEventListener('visibilitychange', this._onVis);
+    }
   }
   ensure() {
+    if (this.offline) return true;
     if (!this.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
+      const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!AC) return false;
-      this.ctx = new AC();
-      this.master = this.ctx.createGain(); this.master.gain.value = 1; this.master.connect(this.ctx.destination);
-      this.music = this.ctx.createGain(); this.music.gain.value = this.musicVol * 0.35; this.music.connect(this.master);
-      this.sfx = this.ctx.createGain(); this.sfx.gain.value = this.sfxVol * 0.6; this.sfx.connect(this.master);
-      const len = this.ctx.sampleRate;
-      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const d = this.noiseBuf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.ctx = new AC({ latencyHint: 'playback' });
+      this._build();
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume(); // a user gesture: UI sounds may play (music stays ducked while paused)
     return true;
   }
-  setVolumes(music, sfx) {
-    this.musicVol = music; this.sfxVol = sfx;
-    if (this.ctx) { this.music.gain.setTargetAtTime(this.muted ? 0 : music * 0.35, this.ctx.currentTime, 0.05); this.sfx.gain.setTargetAtTime(this.muted ? 0 : sfx * 0.6, this.ctx.currentTime, 0.05); }
-  }
-  setMuted(m) {
-    this.muted = m; this.setVolumes(this.musicVol, this.sfxVol);
-  }
-  suspend() { if (this.ctx && this.ctx.state === 'running') this.ctx.suspend(); }
-  resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
+  now() { return this.offline ? this.offlineNow : this.ctx ? this.ctx.currentTime : 0; }
 
-  // ---- voices ----
-  pluck(freq, t, dur, vol, dest) {
-    const c = this.ctx, g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(1200, t + dur);
-    const o1 = c.createOscillator(); o1.type = 'sine'; o1.frequency.value = freq;
-    const o2 = c.createOscillator(); o2.type = 'triangle'; o2.frequency.value = freq * 2;
-    const g2 = c.createGain(); g2.gain.value = 0.35;
-    o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(f); f.connect(dest || this.sfx);
-    o1.start(t); o2.start(t); o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+  // ---- volume / mute / lifecycle (2.1 API) -------------------------------------------------------------
+  setVolumes(music, sfx) { this.musicVol = +music || 0; this.sfxVol = +sfx || 0; this._applyVolumes(); }
+  setMuted(m) { this.muted = !!m; this._applyVolumes(); }
+  _applyVolumes() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, on = this.muted ? 0 : 1;
+    this.music.gain.setTargetAtTime(this.musicVol * MIX.music * on, t, 0.05);
+    this.sfx.gain.setTargetAtTime(this.sfxVol * MIX.sfx * on, t, 0.05);
+    this.revMusicIn.gain.setTargetAtTime(this.musicVol * on, t, 0.05);
+    this.revSfxIn.gain.setTargetAtTime(this.sfxVol * on, t, 0.05);
   }
-  tone(freq, t, dur, vol, type, dest, slideTo, attack) {
-    const c = this.ctx, o = c.createOscillator(); o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
-    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + (attack || 0.005)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(dest || this.sfx);
-    o.start(t); o.stop(t + dur + 0.05);
+  /** pause: music ducks out (no click) and the context suspends; UI sounds are still allowed after a user gesture (ensure) */
+  suspend() { if (!this.ctx || this.offline) return; this._userPaused = true; this._duck(0); if (this.ctx.state === 'running') this.ctx.suspend(); }
+  resume() { if (!this.ctx || this.offline) return; this._userPaused = false; this._duck(1); if (this.ctx.state !== 'running') this.ctx.resume(); this._rebase(); }
+  _duck(v) { if (!this.ctx) return; const t = this.ctx.currentTime; this.duck.gain.cancelScheduledValues(t); this.duck.gain.setTargetAtTime(v, t, 0.08); }
+  _rebase() { // after a pause/hidden tab: continue with a fresh bar instead of catching up on lost bars
+    const now = this.now();
+    for (const L of this.layers) if (L.seq.barStart + L.seq.barDur < now) L.seq.rebase(now + 0.05);
   }
-  noise(t, dur, vol, freq, q, type, dest) {
-    const c = this.ctx, s = c.createBufferSource(); s.buffer = this.noiseBuf;
-    const f = c.createBiquadFilter(); f.type = type || 'bandpass'; f.frequency.value = freq; f.Q.value = q || 1;
-    const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(dest || this.sfx);
-    s.start(t); s.stop(t + dur + 0.02);
-  }
-  tom(t, vol) {
-    const c = this.ctx, o = c.createOscillator(); o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.12);
-    const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
-    o.connect(g); g.connect(this.music); o.start(t); o.stop(t + 0.3);
-  }
-  tek(t, vol) { this.noise(t, 0.07, vol, 2400, 1.6, 'bandpass', this.music); }
 
-  // ---- sfx ----
+  // ---- effects ----------------------------------------------------------------------------------------
   play(name) {
-    if (!this.ctx || this.muted || this.sfxVol <= 0) return;
-    const t = this.ctx.currentTime;
-    switch (name) {
-      case 'coin': this.tone(1318, t, 0.09, 0.16, 'triangle'); this.tone(1760, t + 0.06, 0.22, 0.14, 'triangle'); break;
-      case 'coin2': this.tone(1760, t, 0.08, 0.14, 'triangle'); this.tone(2093, t + 0.05, 0.2, 0.12, 'triangle'); break;
-      case 'jump': this.tone(320, t, 0.2, 0.2, 'sine', null, 720); this.noise(t, 0.12, 0.07, 900, 1); break;
-      case 'land': this.noise(t, 0.09, 0.16, 320, 1, 'lowpass'); this.tone(120, t, 0.09, 0.18, 'sine', null, 60); break;
-      case 'duck': this.noise(t, 0.18, 0.12, 700, 1.2); this.tone(420, t, 0.16, 0.09, 'sine', null, 180); break;
-      case 'lane': this.noise(t, 0.08, 0.08, 1500, 1.5); break;
-      case 'stumble': this.noise(t, 0.22, 0.3, 500, 0.8); this.tone(150, t, 0.25, 0.35, 'sine', null, 55); this.tone(220, t + 0.05, 0.18, 0.18, 'sawtooth', null, 110); break;
-      case 'caught': [587, 523, 466, 440].forEach((f, i) => this.tone(f, t + i * 0.17, 0.3, 0.2, 'sawtooth')); this.tone(110, t + 0.7, 0.9, 0.3, 'sine', null, 55); break;
-      case 'power': [587, 698, 880, 1175].forEach((f, i) => this.pluck(f, t + i * 0.07, 0.5, 0.28)); break;
-      case 'khan': this.tone(146.8, t, 2.2, 0.3, 'sine'); this.tone(220, t, 1.8, 0.16, 'sine'); this.tone(293.7, t, 1.4, 0.12, 'triangle'); this.tone(440, t, 1.0, 0.06, 'sine'); break;
-      case 'click': this.tone(880, t, 0.06, 0.12, 'sine'); break;
-      case 'smash': this.noise(t, 0.18, 0.32, 1800, 0.6); this.tone(200, t, 0.16, 0.3, 'sine', null, 60); break;
-      case 'flight': this.tone(400, t, 0.45, 0.18, 'sine', null, 1000); [1568, 1760, 2093].forEach((f, i) => this.pluck(f, t + 0.1 + i * 0.08, 0.5, 0.18)); break;
-      case 'win': [587, 740, 880, 1175, 1480, 1760].forEach((f, i) => this.pluck(f, t + i * 0.1, 0.9, 0.3)); this.tone(73.4, t, 1.8, 0.3, 'sine'); break;
-      case 'roar': this.tone(90, t, 0.7, 0.45, 'sawtooth', null, 55); this.noise(t, 0.6, 0.25, 300, 0.7, 'lowpass'); this.tone(140, t + 0.1, 0.5, 0.2, 'square', null, 70); break;
-      case 'fire': this.noise(t, 0.9, 0.3, 900, 0.5, 'bandpass'); this.noise(t, 0.9, 0.2, 2500, 0.4, 'highpass'); break;
-      case 'water': this.tone(900, t, 0.12, 0.2, 'sine', null, 1400); this.tone(1400, t + 0.08, 0.2, 0.15, 'sine', null, 2200); break;
-      case 'whoosh': this.noise(t, 0.3, 0.22, 600, 0.6, 'bandpass'); break;
-      case 'magic': [1046, 1318, 1568, 2093, 2637].forEach((f, i) => this.tone(f, t + i * 0.05, 0.25, 0.08, 'sine')); break;
-      case 'revive': [440, 587, 880, 1175].forEach((f, i) => this.pluck(f, t + i * 0.12, 0.8, 0.3)); break;
-      case 'fail': [440, 415, 392, 370].forEach((f, i) => this.tone(f, t + i * 0.2, 0.35, 0.18, 'triangle')); break;
-      case 'snort': this.noise(t, 0.12, 0.28, 1100, 1.2, 'bandpass'); this.noise(t + 0.16, 0.1, 0.22, 900, 1.2, 'bandpass'); this.tone(180, t, 0.12, 0.1, 'sawtooth', null, 120); break; // رخش: warning snort
-      case 'reveal': [1046, 1318, 1568, 2093].forEach((f, i) => this.tone(f, t + i * 0.04, 0.5, 0.1, 'sine')); this.noise(t, 0.5, 0.12, 4000, 0.8, 'highpass'); break; // نور یزدان
-      case 'capture': this.noise(t, 0.35, 0.3, 500, 0.7, 'bandpass'); this.tone(300, t + 0.1, 0.25, 0.2, 'triangle', null, 150); break;
+    if (!this.ctx || this.muted || this.sfxVol <= 0 || this._userPaused) return;
+    if (name === 'click') return this.ui('click');
+    this.sfxUnit.play(name, this.now());
+  }
+  ui(name) {
+    if (!this.ctx || this.muted || this.sfxVol <= 0 || this._userPaused) return;
+    this.sfxUnit.play(this.sfxUnit.has(name) ? name : 'click', this.now());
+  }
+
+  // ---- scene / zone / boss (new API) -----------------------------------------------------------------
+  /** scene: 'menu' (calm) or 'run'. opts: { seed, zone }. A scene change picks a fresh suite and crossfades. */
+  setScene(scene, opts = {}) {
+    if (scene !== 'menu' && scene !== 'run') return;
+    const changed = scene !== this.scene;
+    this.scene = scene;
+    if (opts.seed != null) { this.seed = opts.seed >>> 0; this.rng = createRng(hashSeed(this.seed, 'engine')); this.suite = null; }
+    if (opts.zone != null) this.zone = clamp(Math.round(opts.zone), 0, 6);
+    this.style = normalizeStyle(this.settings.musicStyle);
+    if (scene === 'menu') this.boss = false;
+    if (changed) this.suite = null; // every journey (and every return home) gets its own suite
+    if (changed && this.playing && this.ctx) this._swap(scene === 'menu' ? -1 : this.zone, FADE.scene);
+  }
+  /** zone 0..6 — the khan's mood; crossfades over 1.8 s (remembered when called before the run) */
+  setZone(zone) {
+    zone = clamp(Math.round(zone), 0, 6);
+    const prev = this.zone; this.zone = zone;
+    if (this.scene !== 'run' || !this.playing || !this.ctx) return;
+    if (zone !== prev || !this.layers.some((L) => !L.fading)) this._swap(zone, FADE.zone);
+  }
+  /** boss trial on/off: the intensity part (davul/tombak patterns, braams, horn stabs, faster) over the current layer */
+  setBoss(on) {
+    on = !!on; if (on === this.boss) return; this.boss = on;
+    this._applyBoss(false);
+  }
+  setMusicStyle(style) {
+    this.style = normalizeStyle(style); this.settings.musicStyle = this.style; this.suite = null;
+    if (this.playing && this.ctx) this._swap(this.scene === 'menu' ? -1 : this.zone, FADE.zone);
+  }
+  /** 0 calm → 1 boss: follows the game's speed/boss state every frame; drives the boss part level and the energy */
+  set intensity(v) {
+    v = clamp(+v || 0, 0, 1);
+    if (Math.abs(v - this._intensity) < 0.01) return;
+    this._intensity = v;
+    if (!this.ctx || !this.playing) return;
+    const now = this.now(); if (now - this._intT < 0.1 && now >= this._intT) return; this._intT = now;
+    for (const L of this.layers) {
+      if (L.disposed) continue;
+      L.seq.setEnergy(L.plan.energy * 0.75 + 0.45 * v);
+      if (this.boss) L.bossGain.gain.setTargetAtTime(this._bossLevel(), now, 0.3);
+    }
+  }
+  get intensity() { return this._intensity; }
+  _bossLevel() { return this.boss ? 0.4 + 0.6 * this._intensity : 0; }
+  _applyBoss() {
+    if (!this.ctx) return;
+    const now = this.now();
+    for (const L of this.layers) {
+      if (L.disposed) continue;
+      L.seq.setBoss(this.boss ? 1 : 0); L.seq.setBpm(L.seq.plan.bpm * (this.boss ? L.seq.bossPlan.tempo : 1));
+      L.bossGain.gain.setTargetAtTime(this._bossLevel(), now, 0.45);
+    }
+    if (this.boss && this.playing) { // trial stinger: a braam and a timpani hit on the full-level brass/drums buses
+      const L = this.layers[this.layers.length - 1]; if (!L) return;
+      const dest = L.buses.brass.n, dz = L.buses.drums.n;
+      this.kit.instruments.braam.play(dest, now + 0.02, L.seq.hz(0, 0.25), 1.6, 0.5, { big: true });
+      this.kit.drums.davul.timpani.play(dz, now + 0.02, 0.55);
     }
   }
 
-  // ---- music ----
-  startMusic() {
+  // ---- music ----------------------------------------------------------------------------------------
+  startMusic(seed) {
     if (!this.ensure() || this.playing) return;
-    this.playing = true; this.step = 0; this.nextT = this.ctx.currentTime + 0.1;
-    const c = this.ctx; this.drone = [];
-    [73.42, 146.83, 220].forEach((f, i) => {
-      const o = c.createOscillator(); o.type = i === 2 ? 'sine' : i ? 'triangle' : 'sawtooth'; o.frequency.value = f;
-      const flt = c.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 320;
-      const g = c.createGain(); g.gain.value = i === 2 ? 0.02 : i ? 0.05 : 0.03;
-      const lfo = c.createOscillator(); lfo.frequency.value = 0.18 + i * 0.07; const lg = c.createGain(); lg.gain.value = 0.012;
-      lfo.connect(lg); lg.connect(g.gain);
-      o.connect(flt); flt.connect(g); g.connect(this.music); o.start(); lfo.start();
-      this.drone.push(o, lfo);
-    });
-    this.timer = setInterval(() => this.schedule(), 40);
+    if (seed != null) { this.seed = seed >>> 0; this.rng = createRng(hashSeed(this.seed, 'engine')); this.suite = null; }
+    this.style = normalizeStyle(this.settings.musicStyle);
+    this.playing = true;
+    const now = this.now();
+    const L = this._newLayer(this.scene === 'menu' ? -1 : this.zone, now);
+    L.gain.gain.setValueAtTime(0, now); this._ramp(L.gain.gain, 0, L.level, now, FADE.in);
+    L.tIn = now; L.fadeIn = FADE.in;
+    if (this.boss) { L.seq.setBoss(1); L.bossGain.gain.setValueAtTime(this._bossLevel(), now); }
+    this.layers.push(L);
+    for (const L2 of this.layers) L2.seq.setEnergy(L2.plan.energy * 0.75 + 0.45 * this._intensity);
+    if (!this.offline) { clearInterval(this.timer); this.timer = setInterval(() => this._tick(), TICK_MS); this._tick(); }
   }
   stopMusic() {
     if (!this.playing) return;
-    this.playing = false; clearInterval(this.timer);
-    if (this.drone) { this.drone.forEach((o) => { try { o.stop(); } catch (e) {} }); this.drone = null; }
+    this.playing = false; clearInterval(this.timer); this.timer = null;
+    const now = this.now();
+    for (const L of this.layers) if (!L.fading) { L.fading = true; L.fadeEnd = now + FADE.stop; this._ramp(L.gain.gain, this._levelAt(L, now), 0, now, FADE.stop); }
+    if (this.offline) this._scheduleUntil(now + FADE.stop + 0.2);
   }
-  schedule() {
-    const c = this.ctx, stepDur = 60 / 104 / 3; // 6/8, eighth notes
-    while (this.nextT < c.currentTime + 0.15) { this.scheduleStep(this.step, this.nextT); this.step++; this.nextT += stepDur; }
+  /** OfflineAudioContext QA: schedule `seconds` of the current state up front (call before startRendering). */
+  advance(seconds) {
+    if (!this.offline) return this.offlineNow;
+    this.offlineNow += Math.max(0, +seconds || 0);
+    this._scheduleUntil(this.offlineNow);
+    return this.offlineNow;
   }
-  scheduleStep(step, t) {
-    const s = step % 6, bar = Math.floor(step / 6);
-    // Shur-ish: D Eb(raised 2nd variant) F G A Bb C — here transposed to D = 587Hz
-    const scale = [587.33, 611.6, 698.46, 783.99, 880, 932.33, 1046.5, 1174.66, 1318.5];
-    const phrases = [
-      [0, 1, 2, 3, 2, 1, 0, 1, 2, 1, 0, -1, 0, 2, 3, 2, 1, -1, 0, 1, 0, -1, -1, -1],
-      [3, 4, 5, 4, 3, 2, 3, 2, 1, 0, 1, -1, 0, 2, 3, 5, 3, 2, 1, 2, 0, -1, -1, -1],
-      [0, 0, 2, 3, 4, 3, 2, 1, 2, 3, 2, -1, 0, 1, 2, 1, 0, -1, 2, 1, 0, -1, -1, -1],
-      [5, 4, 3, 4, 5, 6, 5, 4, 3, 4, 3, 2, 1, 2, 3, 2, 1, 0, 1, 0, 1, -1, -1, -1],
-    ];
-    const phr = phrases[Math.floor(bar / 4) % phrases.length];
-    const deg = phr[step % 24];
-    const intense = this.intensity > 0.5;
-    if (deg >= 0) {
-      const f = scale[deg];
-      this.pluck(f, t, 0.8, 0.2, this.music);
-      if (intense && s % 2 === 0) this.pluck(f * 1.5, t + 0.02, 0.5, 0.07, this.music); // fifth drone when intense
-      if (s === 0 && bar % 4 === 0) this.pluck(f * 0.5, t, 1.2, 0.13, this.music);
+  _tick() {
+    if (!this.ctx || !this.playing || this.offline || this._userPaused) return;
+    if (this.ctx.state !== 'running') return;
+    this._scheduleUntil(this.now() + LOOKAHEAD);
+  }
+  _scheduleUntil(until) {
+    const now = this.now();
+    for (const L of this.layers) {
+      if (L.disposed) continue;
+      for (const ev of L.seq.advance(until)) { if (!this.offline && ev.t < now - 0.05) continue; this._playEvent(L, ev); }
+      if (L.fading && until >= L.fadeEnd) this._dispose(L);
     }
-    if (s === 0) this.tom(t, 0.55);
-    if (s === 3) this.tek(t, 0.32);
-    if (s === 5) this.tek(t, 0.26);
-    if (bar % 4 === 3 && (s === 2 || s === 4)) this.tek(t, 0.2);
-    if (intense && (s === 1 || s === 4) && Math.random() < this.intensity * 0.6) this.tek(t, 0.14);
-    if (this.intensity > 0.8 && s === 2 && bar % 2 === 1) this.tom(t, 0.35);
+    this.layers = this.layers.filter((L) => !L.disposed);
+  }
+  _newLayer(zone, now) {
+    if (!this.suite) this.suite = makeSuite(this.rng.fork('suite'), this.style, Math.max(0, this.zone));
+    const plan = zonePlan(this.suite, zone, this.rng.fork(hashSeed('plan', zone, this._layerN)));
+    const seq = new MusicLayer(plan, this.suite, this.rng.fork(hashSeed('layer', zone, this._layerN)), { t0: now + 0.05 }); this._layerN++;
+    const c = this.ctx, g = c.createGain(); g.gain.value = 0; g.connect(this.music);
+    const buses = {};
+    for (const b of Object.keys(BUS_SEND)) {
+      const n = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
+      if (n.pan) n.pan.value = b === 'lead' ? (LEAD_PAN[plan.lead] ?? BUS_PAN.lead) : BUS_PAN[b];
+      const s = c.createGain(); s.gain.value = BUS_SEND[b]; n.connect(s); s.connect(this.revMusicIn); buses[b] = { n, s };
+    }
+    for (const b in buses) if (b !== 'boss') buses[b].n.connect(g);
+    const bossGain = c.createGain(); bossGain.gain.value = 0; bossGain.connect(g); buses.boss.n.connect(bossGain);
+    this.sfxUnit.setScale(this.suite.maqam, this.suite.root * (plan.register || 1));
+    return { seq, plan, gain: g, buses, bossGain, zone, level: ZONE_TRIM[zone] ?? 1, fading: false, fadeEnd: 0, tIn: now, fadeIn: 1, disposed: false };
+  }
+  _swap(zone, fade) {
+    const now = this.now();
+    for (const L of this.layers) if (!L.fading) { L.fading = true; L.fadeEnd = now + fade + 0.05; this._ramp(L.gain.gain, this._levelAt(L, now), 0, now, fade); }
+    const N = this._newLayer(zone, now);
+    N.gain.gain.setValueAtTime(0, now); this._ramp(N.gain.gain, 0, N.level, now, fade); N.tIn = now; N.fadeIn = fade;
+    if (this.boss) { N.seq.setBoss(1); N.bossGain.gain.setValueAtTime(this._bossLevel(), now); }
+    for (const L of this.layers) L.seq.setEnergy(L.plan.energy * 0.75 + 0.45 * this._intensity);
+    this.layers.push(N);
+    if (this.offline) this._scheduleUntil(now);
+  }
+  _dispose(L) {
+    if (L.disposed) return; L.disposed = true;
+    try { L.gain.disconnect(); } catch (e) { /* noop */ }
+    for (const b in L.buses) { try { L.buses[b].n.disconnect(); L.buses[b].s.disconnect(); } catch (e) { /* noop */ } }
+    try { L.bossGain.disconnect(); } catch (e) { /* noop */ }
+    L.seq.pending = [];
+  }
+  _levelAt(L, t) { return L.fadeIn > 0 ? L.level * clamp((t - L.tIn) / L.fadeIn, 0, 1) : L.level; }
+  /** smooth (cosine-eased) ramp on an AudioParam — equal-power-ish crossfades without clicks */
+  _ramp(p, from, to, t0, dur) {
+    const steps = 8; p.cancelScheduledValues(t0); p.setValueAtTime(from, t0);
+    for (let i = 1; i <= steps; i++) { const x = i / steps, k = (1 - Math.cos(Math.PI * x)) / 2; p.linearRampToValueAtTime(from + (to - from) * k, t0 + dur * x); }
+  }
+  _playEvent(L, ev) {
+    const inst = this.kit.instruments[ev.inst];
+    const bus = L.buses[ev.bus] || L.buses.lead; const dest = bus.n;
+    const lvl = ev.bus === 'drums' || ev.bus === 'boss' ? 1 : (L.plan.levels[ev.bus] ?? 1);
+    let end;
+    if (inst) { const opts = Object.assign({}, ev.opts); if (ev.inst === 'strings' && ev.bus === 'lead') opts.lead = true; if (ev.inst === 'santur' && ev.bus === 'accomp') opts.ring = ev.dur * 1.8 + 0.2; end = inst.play(dest, ev.t, ev.hz, ev.dur, clamp(ev.vel * lvl, 0, 1.3), opts); }
+    else { const kit = this.kit.drums[ev.inst]; if (!kit || !kit[ev.opts.stroke]) return; end = kit[ev.opts.stroke].play(dest, ev.t, ev.vel * (DRUM_TRIM[ev.inst] ?? 1)); }
+    this.stats.notes++;
+    if (this.offline && this.stats.log.length < 40000) this.stats.log.push({ t: ev.t, end, inst: ev.inst, bus: ev.bus, hz: ev.hz, boss: !!ev.boss });
   }
 }
+AudioEngine.MUSIC_STYLES = MUSIC_STYLES;
+export { MUSIC_STYLES };

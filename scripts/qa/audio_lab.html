@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>HK audio lab</title></head>
+<body style="background:#131a3a;color:#fff8e7;font:14px sans-serif">
+<p>Audio lab: loads the engine module directly (no WebGL boot) for offline renders.</p>
+<script type="module">
+  import { AudioEngine } from '../../game/src/core/audio.js';
+  window.AudioEngine = AudioEngine; window.__audioLab = true;
+</script>
+</body></html>
