@@ -1,141 +1,184 @@
-// Boss actors for the end-of-خان encounters. Models are procedural; behaviour lives in game.js (BossEncounter).
+// Blender-built bosses (assets/models/characters/*.glb) posed procedurally on their bone rigs.
+// Handle contracts (game.js / encounters.js, §7.2) are unchanged; every boss is built facing +Z (toward the
+// approaching hero / camera), so the encounter actors at the roadside (group.rotation.y = -π/2) face the road.
 import * as THREE from 'three';
-import { toon, mesh, ell, B, C, K, T, S, geo, outline, GLOW_EYE, WHITE, STEEL, GOLD, sprite } from '../gfx/materials.js';
+import { loadCharacter } from './actors.js';
+import { sprite } from '../gfx/materials.js';
 
-function glow(color, sx, sy, op = 0.6) { const s = sprite(color, 1, op); s.scale.set(sx, sy, 1); return s; }
+/** a boss: stylized + rigged model inside a wrapper group (the model is turned to face +Z). */
+function boss(name, opts = {}) {
+  const { root, rig, mats } = loadCharacter(name, { outline: 0.02, rim: 0.3, ...opts });
+  const group = new THREE.Group();
+  root.rotation.y = Math.PI; // rig built in the model's own frame (−Z forward); the wrapper turns it toward the hero
+  group.add(root);
+  const n = (k) => rig.node(k);
+  group.traverse((o) => { if (o.isMesh && !o.userData.isOutline) o.castShadow = true; });
+  return { group, root, rig, mats, n };
+}
 
-/** شیر نر — خان اول */
+// ------------------------------------------------------------------ شیرِ بیشه — lion of the grove
+/** L: { group, head, jaw, mane, legs[4] (bone objects with .rotation.x), tail, phase }; animateLion(L, dt, { run, crouch }) */
 export function buildLion() {
-  const g = new THREE.Group();
-  const fur = toon('#d9a04a', { hard: true }), drk = toon('#7a4a1c', { hard: true }), mane = toon('#8a4a1a', { hard: true });
-  const body = ell(0.5, 0.5, 1.05, fur, 0, 1.05, 0.1); outline(body, 1.05); g.add(body);
-  const head = new THREE.Group(); head.position.set(0, 1.35, -0.95); g.add(head);
-  const hd = S(0.42, fur); outline(hd, 1.06); head.add(hd);
-  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; head.add(S(0.22, mane, Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0.18)); }
-  head.add(ell(0.2, 0.15, 0.22, toon('#e8c07a'), 0, -0.1, -0.38));
-  head.add(S(0.055, toon('#1a1410'), -0.15, 0.08, -0.36, false)); head.add(S(0.055, toon('#1a1410'), 0.15, 0.08, -0.36, false));
-  head.add(S(0.06, toon('#2a1a14'), 0, -0.04, -0.56, false));
-  head.add(K(0.07, 0.16, drk, -0.2, 0.3, -0.1, -0.3, 0, 0)); head.add(K(0.07, 0.16, drk, 0.2, 0.3, -0.1, -0.3, 0, 0));
-  const legs = [];
-  for (const [x, z] of [[-0.32, -0.6], [0.32, -0.6], [-0.32, 0.7], [0.32, 0.7]]) { const l = new THREE.Group(); l.position.set(x, 0.95, z); g.add(l); l.add(mesh(geo('cap', 0.12, 0.6, 4, 8), fur, 0, -0.35, 0)); l.add(S(0.14, drk, 0, -0.85, -0.05)); legs.push(l); }
-  const tail = new THREE.Group(); tail.position.set(0, 1.2, 1.1); g.add(tail); tail.add(C(0.04, 0.05, 0.9, fur, 0, 0.3, 0.3, 1.0, 0, 0)); tail.add(S(0.1, drk, 0, 0.7, 0.65));
-  g.traverse((o) => { if (o.isMesh && !o.userData.noOutline) o.castShadow = true; });
-  return { group: g, head, legs, tail, phase: 0 };
+  const B = boss('lion', { outline: 0.025, rim: 0.3, rimColor: '#ffe9c8' });
+  const L = { group: B.group, root: B.root, rig: B.rig, phase: 0, head: B.n('head'), jaw: B.n('jaw'), neck: B.n('neck'), mane: B.n('mane'),
+    tail: B.n('tail_1'), tail2: B.n('tail_2'),
+    legs: [B.n('leg_FL_upper'), B.n('leg_FR_upper'), B.n('leg_BL_upper'), B.n('leg_BR_upper')],
+    lowers: [B.n('leg_FL_lower'), B.n('leg_FR_lower'), B.n('leg_BL_lower'), B.n('leg_BR_lower')] };
+  return L;
 }
 export function animateLion(L, dt, st) {
-  L.phase += dt * (st.run ? 14 : 3);
-  L.legs.forEach((l, i) => { l.rotation.x = Math.sin(L.phase + (i % 2) * Math.PI + (i > 1 ? 0.3 : 0)) * (st.run ? 0.9 : 0.1); });
-  L.head.rotation.x = st.crouch ? 0.35 : 0; L.group.rotation.x = st.crouch ? -0.18 : 0;
-  L.tail.rotation.z = Math.sin(L.phase * 0.5) * 0.3;
+  L.phase += dt * (st.run ? 11 : 2.2);
+  const ph = L.phase, R = L.rig, crouch = st.crouch ? 1 : 0, run = st.run ? 1 : 0;
+  R.reset();
+  const legs = [['leg_FL', 0], ['leg_FR', 0.35], ['leg_BL', Math.PI], ['leg_BR', Math.PI + 0.35]];
+  for (const [k, off] of legs) {
+    const p = ph + off;
+    R.rot(k + '_upper', Math.sin(p) * 0.9 * run * (1 - crouch * 0.8) + crouch * (k.includes('_F') ? 0.5 : -0.6));
+    R.rot(k + '_lower', -Math.max(0, -Math.cos(p)) * 0.9 * run * (1 - crouch) + crouch * (k.includes('_F') ? -0.9 : 0.9));
+  }
+  R.move('body', 0, -crouch * 0.18 + Math.abs(Math.sin(ph)) * 0.05 * run, 0);
+  R.rot('body', 0.05 * run + crouch * 0.08);
+  R.rot('neck', -0.1 * run - crouch * 0.35 + Math.sin(ph * 0.5) * 0.04);
+  R.rot('head', crouch * 0.35 + Math.sin(ph * 0.5 + 1) * 0.05 - run * 0.1);
+  R.rot('jaw', 0.05 + crouch * 0.45 + Math.max(0, Math.sin(ph * 0.5)) * 0.1 * run);
+  R.rot('mane', Math.sin(ph * 2.1) * 0.04 * run, 0, Math.sin(ph) * 0.05 * run);
+  R.rot('tail_1', Math.sin(ph) * 0.1 * run, 0, Math.sin(ph * 0.5) * 0.3);
+  R.rot('tail_2', 0, 0, Math.sin(ph * 0.5 - 0.6) * 0.35);
+  L.group.rotation.x = st.crouch ? -0.18 : 0;
 }
 
-/** اژدها — head & neck on a long body */
+// ------------------------------------------------------------------ اژدها — Persian azhdaha (flying serpent)
+/** D: { group, neck, head, jaw, wings[{ w, sx }], fireGlow, phase, hitT }; animateDragon(D, dt, { open, charge }) */
 export function buildDragon() {
-  const g = new THREE.Group(); g.scale.setScalar(1.5);
-  const sc = toon('#3f8f5a', { hard: true }), scd = toon('#2b6b40', { hard: true }), belly = toon('#c9d98a', { hard: true });
-  const neck = new THREE.Group(); g.add(neck);
-  for (let i = 0; i < 5; i++) { const s = ell(0.45 - i * 0.04, 0.45 - i * 0.04, 0.5, sc, 0, 0, i * 0.8); outline(s, 1.05); neck.add(s); neck.add(ell(0.34, 0.2, 0.4, belly, 0, -0.3, i * 0.8)); }
-  for (let i = 0; i < 5; i++) neck.add(K(0.1, 0.4, scd, 0, 0.5, i * 0.8 + 0.2, 0, 0, 0, 5));
-  const head = new THREE.Group(); head.position.set(0, 0, -0.3); neck.add(head);
-  const hd = ell(0.55, 0.5, 0.8, sc, 0, 0, -0.5); outline(hd, 1.05); head.add(hd);
-  head.add(ell(0.4, 0.3, 0.6, scd, 0, -0.12, -1.1)); head.add(ell(0.3, 0.2, 0.5, belly, 0, -0.35, -1.0));
-  for (const sx of [-1, 1]) { head.add(K(0.12, 0.5, scd, sx * 0.3, 0.55, -0.2, -0.4, 0, sx * 0.3)); head.add(S(0.12, GLOW_EYE(), sx * 0.38, 0.18, -0.85, false)); head.add(S(0.05, toon('#1a1410'), sx * 0.4, 0.18, -0.95, false)); }
-  for (let i = 0; i < 6; i++) head.add(K(0.04, 0.18, WHITE(), -0.25 + i * 0.1, -0.25, -1.35, Math.PI, 0, 0, 4));
-  const jaw = new THREE.Group(); jaw.position.set(0, -0.25, -0.9); head.add(jaw); jaw.add(ell(0.32, 0.12, 0.5, scd, 0, -0.1, -0.3));
-  const fireGlow = glow('#ff7a1a', 2.5, 2.5, 0); fireGlow.position.set(0, -0.1, -1.5); head.add(fireGlow);
-  const wings = [];
-  for (const sx of [-1, 1]) { const w = new THREE.Group(); w.position.set(sx * 0.4, 0.4, 2.6); g.add(w); const m = B(2.8, 0.08, 1.6, scd, sx * 1.5, 0, 0.4, 0, 0, 0); outline(m, 1.05); w.add(m); wings.push({ w, sx }); }
-  g.traverse((o) => { if (o.isMesh && !o.userData.noOutline) o.castShadow = false; });
-  return { group: g, neck, head, jaw, wings, fireGlow, phase: 0 };
+  const B = boss('dragon', { outline: 0.03, rim: 0.35, rimColor: '#9fd8ff', lift: 0.08 });
+  const D = { group: B.group, root: B.root, rig: B.rig, phase: 0, hitT: 0,
+    neck: B.n('neck_2'), neckBones: ['neck_1', 'neck_2', 'neck_3', 'neck_4'].map(B.n), head: B.n('head'), jaw: B.n('jaw'),
+    wings: [{ w: B.n('wing_L_inner'), o: B.n('wing_L_outer'), sx: -1 }, { w: B.n('wing_R_inner'), o: B.n('wing_R_outer'), sx: 1 }],
+    tail: ['tail_1', 'tail_2', 'tail_3'].map(B.n) };
+  D.fireGlow = sprite('#ff7a1a', 2.5, 0);
+  D.fireGlow.position.set(0, -0.35, -1.7); D.fireGlow.scale.set(2.5, 2.5, 1); // just past the mouth (head-bone space)
+  D.head.add(D.fireGlow);
+  return D;
 }
 export function animateDragon(D, dt, st) {
-  D.phase += dt;
-  D.wings.forEach((w) => { w.w.rotation.z = w.sx * Math.sin(D.phase * 4) * 0.35; });
-  D.head.rotation.x = Math.sin(D.phase * 1.3) * 0.08;
-  D.jaw.rotation.x = st.open ? 0.55 : 0.08 + Math.sin(D.phase * 2) * 0.03;
-  D.fireGlow.material.opacity = st.charge ? 0.3 + st.charge * 0.7 : 0;
-  D.fireGlow.scale.setScalar(2 + (st.charge || 0) * 2);
+  D.phase += dt * (st.charge > 0 ? 6 : 3.2);
+  const ph = D.phase, R = D.rig, charge = Math.min(1, st.charge || 0), open = st.open ? 1 : 0;
+  R.reset();
+  for (const w of D.wings) {
+    R.rot(w.sx < 0 ? 'wing_L_inner' : 'wing_R_inner', 0, 0, w.sx * Math.sin(ph * 4) * (0.35 + charge * 0.15));
+    R.rot(w.sx < 0 ? 'wing_L_outer' : 'wing_R_outer', 0, 0, w.sx * Math.sin(ph * 4 - 0.8) * 0.4);
+  }
+  // the neck rears back when charging, then strikes down toward the lane; the head bobs; the tail undulates
+  for (let i = 0; i < 4; i++) {
+    const k = i + 1;
+    R.rot('neck_' + k, Math.sin(ph * 1.3 - i * 0.5) * 0.06 + charge * (i < 2 ? 0.18 : -0.1) + open * 0.1 * (i + 1), Math.sin(ph * 0.7 - i * 0.4) * 0.05, 0);
+  }
+  R.rot('head', Math.sin(ph * 1.3) * 0.08 + open * 0.2 + charge * 0.25, Math.sin(ph * 0.6) * 0.06, 0);
+  R.rot('jaw', open ? 0.55 : 0.08 + Math.sin(ph * 2) * 0.03, 0, 0);
+  D.tail.forEach((tb, i) => R.rot('tail_' + (i + 1), Math.sin(ph * 1.5 - i * 0.6) * 0.12, Math.sin(ph * 1.1 - i * 0.7) * 0.18, 0));
+  D.root.position.y = Math.sin(ph * 0.9) * 0.25;
+  D.root.rotation.z = Math.sin(ph * 0.5) * 0.04;
+  D.fireGlow.material.opacity = (open ? 0.85 : 0.18) + Math.sin(ph * 6) * 0.08 * open;
+  const s = (open ? 2.2 : 0.7) + Math.sin(ph * 5) * 0.25 * open;
+  D.fireGlow.scale.set(s, s, 1);
 }
 
-/** زن جادو — خان چهارم */
+// ------------------------------------------------------------------ زنِ جادو — the witch (fair / hag)
+/** W: { group, head, arm, orb, aura, phase }; animateWitch(W, dt, { cast, revealed }) */
 export function buildWitch() {
-  const g = new THREE.Group();
-  const robe = toon('#7a2a8a', { hard: true }), robe2 = toon('#5a1a6a', { hard: true }), skin = toon('#e8c8b8'), hair = toon('#1a0a1a');
-  const body = mesh(geo('cone', 0.9, 2.4, 10), robe, 0, 1.2, 0); outline(body, 1.05); g.add(body);
-  g.add(T(0.86, 0.06, GOLD(), 0, 0.3, 0, Math.PI / 2, 0, 0));
-  const torso = ell(0.42, 0.5, 0.35, robe2, 0, 2.2, 0); g.add(torso);
-  const head = new THREE.Group(); head.position.set(0, 2.9, 0); g.add(head);
-  head.add(S(0.3, skin)); head.add(ell(0.42, 0.5, 0.42, hair, 0, 0.1, 0.1));
-  head.add(S(0.04, toon('#6a1a8a', { em: '#c060ff', ei: 1.5 }), -0.11, 0.03, -0.26, false)); head.add(S(0.04, toon('#6a1a8a', { em: '#c060ff', ei: 1.5 }), 0.11, 0.03, -0.26, false));
-  head.add(K(0.5, 0.8, robe2, 0, 0.55, 0.05, 0, 0, 0, 8)); // pointed hat
-  const arm = new THREE.Group(); arm.position.set(0.5, 2.3, 0); g.add(arm); arm.add(mesh(geo('cap', 0.09, 0.7, 4, 8), robe2, 0.25, 0.05, -0.2, 0, 0, 1.2));
-  arm.add(C(0.03, 0.03, 1.2, toon('#4a2a1a'), 0.7, 0.1, -0.4, 0, 0, 1.2)); const orb = S(0.14, toon('#ff6aff', { em: '#ff3aff', ei: 2 }), 0.95, 0.2, -0.5, false); arm.add(orb);
-  const aura = glow('#c060ff', 3.5, 4.5, 0.22); aura.position.y = 1.8; g.add(aura);
-  g.traverse((o) => { if (o.isMesh && !o.userData.noOutline) o.castShadow = true; });
-  return { group: g, head, arm, orb, aura, phase: 0 };
+  const B = boss('witch', { outline: 0.022, rim: 0.35, rimColor: '#ffd0f8', lift: 0.1 });
+  const forms = { fair: [], hag: [] };
+  B.root.traverse((o) => { if (o.isMesh && !o.userData.isOutline) (o.name.startsWith('witch_hag') ? forms.hag : forms.fair).push(o); });
+  const W = { group: B.group, root: B.root, rig: B.rig, phase: 0, forms, revealed: false, head: B.n('head'), jaw: B.n('jaw'),
+    arm: B.n('arm_R_upper'), armL: B.n('arm_L_upper'), hair: [B.n('hair_1'), B.n('hair_2')], veil: ['veil_1', 'veil_2', 'veil_3'].map(B.n) };
+  W.orb = sprite('#c060ff', 1.6, 0.0);
+  W.orb.position.set(0.02, -0.1, 0.03); // the GLB orb sits in the right hand
+  B.n('arm_R_fore').add(W.orb);
+  W.aura = sprite('#b040ff', 4.5, 0.2); W.aura.position.y = 1.4; B.group.add(W.aura);
+  return W;
+}
+export function setWitchForm(W, revealed) {
+  W.revealed = revealed;
+  for (const m of W.forms.fair) m.visible = !revealed;
+  for (const m of W.forms.hag) m.visible = revealed;
+  W.aura.material.color.set(revealed ? '#6a2a8a' : '#c060ff');
 }
 export function animateWitch(W, dt, st) {
-  W.phase += dt;
-  W.group.position.y = Math.sin(W.phase * 1.5) * 0.15;
-  W.arm.rotation.x = st.cast ? -1.4 : -0.3 + Math.sin(W.phase * 1.2) * 0.1;
-  W.orb.scale.setScalar(st.cast ? 1.8 : 1 + Math.sin(W.phase * 4) * 0.15);
-  W.aura.material.opacity = 0.25 + Math.sin(W.phase * 2) * 0.08 + (st.cast ? 0.4 : 0);
-  // once revealed (phase 2) her aura turns from violet to a cold, menacing crimson
-  W.aura.material.color.set(st.revealed ? '#ff2a5a' : '#c060ff');
-  W.aura.scale.set(3.5, st.revealed ? 5.2 : 4.5, 1);
+  W.phase += dt * (st.cast ? 7 : 2.2);
+  const ph = W.phase, R = W.rig, cast = st.cast ? 1 : 0, hag = st.revealed ? 1 : 0;
+  if (!!st.revealed !== W.revealed) setWitchForm(W, !!st.revealed);
+  R.reset();
+  // the casting arm lifts the orb; the other arm spreads; the body sways, the train and hair float
+  R.rot('arm_R_upper', 0.3 + cast * 1.1 + Math.sin(ph) * 0.08, 0, -0.12 - cast * 0.25);
+  R.rot('arm_R_fore', 0.5 + cast * 0.5);
+  R.rot('arm_L_upper', 0.25 + Math.sin(ph * 0.7) * 0.12, 0, 0.18 + cast * 0.35);
+  R.rot('arm_L_fore', 0.45 + cast * 0.3);
+  R.rot('body', 0.03 * Math.sin(ph * 0.5) + hag * 0.12, Math.sin(ph * 0.4) * 0.08, 0);
+  R.rot('head', Math.sin(ph * 0.8) * 0.05 - cast * 0.1 + hag * 0.15, Math.sin(ph * 0.5) * 0.12, 0);
+  R.rot('jaw', 0.02 + cast * 0.18 + Math.max(0, Math.sin(ph * 0.9)) * 0.04);
+  W.hair.forEach((h, i) => R.rot(i ? 'hair_2' : 'hair_1', Math.sin(ph * 0.6 - i * 0.5) * 0.05 - 0.05 * cast, 0, Math.sin(ph * 0.4 - i * 0.7) * 0.06));
+  W.veil.forEach((v, i) => R.rot('veil_' + (i + 1), Math.sin(ph * 0.5 - i * 0.8) * 0.04 * (i + 1), Math.sin(ph * 0.3 - i * 0.9) * 0.05 * (i + 1), 0));
+  W.orb.material.opacity = (cast ? 0.85 : 0.3) + Math.sin(ph * 2.5) * 0.1;
+  const s = 1 + Math.sin(ph * 2.5) * 0.12 + cast * 0.6;
+  W.orb.scale.set(s, s, 1);
+  W.aura.material.opacity = 0.12 + Math.sin(ph * 1.5) * 0.05 + cast * 0.25;
 }
 
-/** اولاد — مرزبان مازندران with a lasso */
+// ------------------------------------------------------------------ اولاد — young border lord with a lasso
+/** O: { group, head, armR, rope, legs, phase }; animateOlad(O, dt, { swing }) */
 export function buildOlad() {
-  const g = new THREE.Group();
-  const armor = toon('#b8925a', { hard: true }), armor2 = toon('#8a6a3a', { hard: true }), skin = toon('#d9a977'), hair = toon('#1a1010'), red = toon('#c0392b');
-  const torso = B(0.9, 1.1, 0.6, armor, 0, 1.7, 0); outline(torso, 1.04); g.add(torso);
-  g.add(B(1.0, 0.2, 0.7, armor2, 0, 1.1, 0)); g.add(B(0.4, 0.5, 0.1, GOLD(), 0, 1.8, -0.35, 0, 0, 0, false));
-  const head = new THREE.Group(); head.position.set(0, 2.65, 0); g.add(head);
-  const hd = S(0.3, skin); outline(hd, 1.06); head.add(hd); head.add(B(0.4, 0.3, 0.2, hair, 0, -0.1, 0.15));
-  head.add(C(0.34, 0.3, 0.25, armor2, 0, 0.25, 0, 0, 0, 0, 10)); head.add(K(0.06, 0.25, red, 0, 0.5, 0));
-  head.add(S(0.035, toon('#1a1410'), -0.1, 0.05, -0.27, false)); head.add(S(0.035, toon('#1a1410'), 0.1, 0.05, -0.27, false));
-  const legs = [];
-  for (const sx of [-1, 1]) { const l = new THREE.Group(); l.position.set(sx * 0.25, 1.1, 0); g.add(l); l.add(B(0.3, 1.1, 0.35, armor2, 0, -0.55, 0)); legs.push(l); }
-  const armR = new THREE.Group(); armR.position.set(0.6, 2.1, 0); g.add(armR); armR.add(mesh(geo('cap', 0.12, 0.8, 4, 8), skin, 0.1, 0.1, -0.3, 1.2, 0, 0.4));
-  const rope = new THREE.Group(); rope.position.set(0.5, 0.5, -0.9); armR.add(rope);
-  for (let i = 0; i < 10; i++) rope.add(S(0.045, toon('#d9c9a0'), Math.cos(i / 10 * Math.PI * 2) * 0.55, Math.sin(i / 10 * Math.PI * 2) * 0.55, 0));
-  g.add(B(0.25, 0.9, 0.3, armor2, -0.6, 1.7, 0));
-  g.traverse((o) => { if (o.isMesh && !o.userData.noOutline) o.castShadow = true; });
-  return { group: g, head, armR, rope, legs, phase: 0 };
+  const B = boss('olad', { outline: 0.022, rim: 0.32, rimColor: '#ffe9c8', lift: 0.12 });
+  const O = { group: B.group, root: B.root, rig: B.rig, phase: 0, head: B.n('head'), armR: B.n('arm_R_upper'), armRf: B.n('arm_R_fore'), armL: B.n('arm_L_upper'),
+    rope: B.n('lasso'), plume: B.n('plume'), legs: [B.n('leg_L_upper'), B.n('leg_R_upper')], lowers: [B.n('leg_L_lower'), B.n('leg_R_lower')] };
+  return O;
 }
 export function animateOlad(O, dt, st) {
-  O.phase += dt;
-  O.rope.rotation.z = O.phase * (st.swing ? 9 : 2); O.rope.rotation.x = st.swing ? 0.6 : 1.3;
-  O.armR.rotation.x = st.swing ? -0.9 : -0.2;
-  O.group.position.y = Math.abs(Math.sin(O.phase * 6)) * 0.05;
+  O.phase += dt * (st.swing ? 9 : 2);
+  const ph = O.phase, R = O.rig, swing = st.swing ? 1 : 0;
+  R.reset();
+  // the lasso arm rises and twirls the loop overhead; at rest the loop hangs beside the horse-less lord
+  R.rot('arm_R_upper', 0.35 + swing * 1.3, 0, -0.2 - swing * 0.35);
+  R.rot('arm_R_fore', 0.55 + swing * 0.5);
+  R.rot('lasso', (swing ? 0.6 : 1.3) + Math.sin(ph) * 0.08, O.phase * (swing ? 9 : 2), 0);
+  R.rot('arm_L_upper', 0.3 + Math.sin(ph * 0.5) * 0.08, 0, 0.15);
+  R.rot('arm_L_fore', 0.6);
+  O.legs.forEach((l, i) => { R.rot(i ? 'leg_R_upper' : 'leg_L_upper', Math.sin(ph + i * Math.PI) * 0.25 * (1 - swing) + swing * 0.3); R.rot(i ? 'leg_R_lower' : 'leg_L_lower', -0.3 - swing * 0.4); });
+  R.move('body', 0, Math.abs(Math.sin(ph * 2)) * 0.05, 0);
+  R.rot('body', 0.06 + swing * 0.08);
+  R.rot('head', Math.sin(ph * 0.5) * 0.04, Math.sin(ph * 0.3) * 0.1, 0);
+  R.rot('plume', Math.sin(ph * 2) * 0.1, 0, Math.sin(ph * 1.3) * 0.1);
 }
 
-/** ارژنگ دیو — general of Mazandaran's army */
+// ------------------------------------------------------------------ ارژنگ دیو — div general with a spear
+/** A: { group, head, arms[2], legs[2], spear, aura, phase }; animateArjang(A, dt, { run }) */
 export function buildArjang() {
-  const g = new THREE.Group();
-  const skin = toon('#5a3a6a', { hard: true }), iron = toon('#7a4a2a', { hard: true }), ironD = toon('#3a2a1a', { hard: true }), hair = toon('#e9e2d6', { hard: true });
-  const torso = B(1.4, 1.5, 0.9, iron, 0, 2.3, 0); outline(torso, 1.04); g.add(torso);
-  g.add(B(1.2, 0.6, 0.95, skin, 0, 1.25, 0)); g.add(B(1.5, 0.2, 1.0, ironD, 0, 1.55, 0));
-  for (let i = 0; i < 4; i++) g.add(S(0.12, GOLD(), -0.6 + i * 0.4, 2.6, -0.5, false));
-  const head = new THREE.Group(); head.position.set(0, 3.5, 0); g.add(head);
-  const hd = S(0.48, skin); outline(hd, 1.05); head.add(hd);
-  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; head.add(S(0.2, hair, Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.14)); }
-  head.add(S(0.11, GLOW_EYE(), -0.2, 0.08, -0.42, false)); head.add(S(0.11, GLOW_EYE(), 0.2, 0.08, -0.42, false));
-  head.add(B(0.4, 0.1, 0.06, WHITE(), 0, -0.26, -0.46)); head.add(C(0.55, 0.55, 0.3, ironD, 0, 0.5, 0.05, 0, 0, 0, 10)); head.add(K(0.1, 0.5, ironD, 0, 0.9, 0.05));
-  const arms = [];
-  for (const sx of [-1, 1]) { const a = new THREE.Group(); a.position.set(sx * 0.9, 2.9, 0); g.add(a); const m = B(0.4, 1.2, 0.4, skin, 0, -0.6, 0); outline(m, 1.05); a.add(m); a.add(S(0.22, skin, 0, -1.25, 0)); arms.push(a); }
-  const spear = new THREE.Group(); spear.position.set(0, -1.2, 0); arms[1].add(spear); spear.add(C(0.05, 0.05, 3.4, toon('#6b4a2a'), 0, 0, 0, 0, 0, 0, 6)); spear.add(K(0.14, 0.6, STEEL(), 0, 1.9, 0, 0, 0, 0, 6));
-  const legs = [];
-  for (const sx of [-1, 1]) { const l = new THREE.Group(); l.position.set(sx * 0.4, 1.0, 0); g.add(l); l.add(B(0.45, 1.0, 0.5, skin, 0, -0.5, 0)); legs.push(l); }
-  const aura = glow('#ff5a3a', 4, 5, 0.18); aura.position.y = 2.5; g.add(aura);
-  g.traverse((o) => { if (o.isMesh && !o.userData.noOutline) o.castShadow = true; });
-  return { group: g, head, arms, legs, spear, aura, phase: 0 };
+  const B = boss('arjang', { outline: 0.025, rim: 0.32, rimColor: '#ffc8a0', lift: 0.1 });
+  const A = { group: B.group, root: B.root, rig: B.rig, phase: 0, head: B.n('head'), jaw: B.n('jaw'), mane: B.n('mane'),
+    arms: [{ up: B.n('arm_L_upper'), fore: B.n('arm_L_fore') }, { up: B.n('arm_R_upper'), fore: B.n('arm_R_fore') }],
+    legs: [B.n('leg_L_upper'), B.n('leg_R_upper')], lowers: [B.n('leg_L_lower'), B.n('leg_R_lower')], spear: B.n('spear') };
+  A.aura = sprite('#ff6a3a', 5, 0.2); A.aura.position.y = 2.2; B.group.add(A.aura);
+  return A;
 }
 export function animateArjang(A, dt, st) {
-  A.phase += dt * (st.run ? 11 : 3);
-  A.legs.forEach((l, i) => { l.rotation.x = Math.sin(A.phase + i * Math.PI) * (st.run ? 0.8 : 0.05); });
-  A.arms.forEach((a, i) => { a.rotation.x = Math.sin(A.phase + i * Math.PI) * (st.run ? 0.6 : 0.05) + (i === 1 ? -0.5 : 0); });
+  A.phase += dt * (st.run ? 10 : 2);
+  const ph = A.phase, R = A.rig, run = st.run ? 1 : 0;
+  R.reset();
+  A.legs.forEach((l, i) => {
+    const k = i ? 'leg_R' : 'leg_L';
+    R.rot(k + '_upper', Math.sin(ph + i * Math.PI) * 0.8 * run);
+    R.rot(k + '_lower', -Math.max(0, -Math.cos(ph + i * Math.PI)) * 1.1 * run - 0.1);
+  });
+  // the spear is couched forward in the right hand, levelled when charging; the left arm swings
+  R.rot('arm_R_upper', 0.5 + run * 0.5 + Math.sin(ph + Math.PI) * 0.12 * run, 0, -0.15);
+  R.rot('arm_R_fore', 0.6 + run * 0.6);
+  R.rot('spear', 0.2 - run * 0.25, 0, run * 0.05);
+  R.rot('arm_L_upper', Math.sin(ph) * 0.6 * run + 0.2, 0, 0.12);
+  R.rot('arm_L_fore', 0.5 + run * 0.3);
+  R.rot('head', Math.sin(ph * 2) * 0.04 - run * 0.08, Math.sin(ph * 0.5) * 0.1, 0);
+  R.rot('jaw', 0.06 + run * 0.2 + Math.max(0, Math.sin(ph * 0.5)) * 0.06 * run);
+  R.rot('mane', Math.sin(ph * 2) * 0.05, 0, Math.sin(ph * 1.5) * 0.05);
+  R.move('body', 0, Math.abs(Math.sin(ph)) * 0.06 * run, 0);
+  R.rot('body', 0.05 * run);
   A.group.rotation.x = st.run ? 0.2 : 0;
-  A.aura.material.opacity = 0.25 + Math.sin(A.phase * 2) * 0.08;
+  A.aura.material.opacity = 0.12 + Math.sin(ph * 2) * 0.05 + run * 0.2;
 }

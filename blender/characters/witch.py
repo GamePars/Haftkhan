@@ -10,8 +10,8 @@ import numpy as np
 from mathutils import Vector
 
 SPEC = dict(height=2.4, bulk=dict(torso=1.0, arm=0.85, leg=0.8), head_scale=1.0, belly=1.0, jaw=0.9, jawbone=True, voxel=0.025, target=1500, bare=True)
-FAIR = dict(skin='#f7dcc6', skin_d='#e0b89c', robe='#5a3aa8', robe_2='#2a8a8a', hem='#8a6ad0', hair='#1a1230', hair_d='#0a0616', lip='#c03858', metal='#e8c050')
-HAG = dict(skin='#7a8a6a', skin_d='#55624a', robe='#2a1530', robe_2='#3a1a2a', hem='#1a0c18', hair='#c8c4bc', hair_d='#8a8880', lip='#4a3a3a', metal='#8a8070')
+FAIR = dict(skin='#f7dcc6', skin_d='#e0b89c', robe='#7a4cc8', robe_2='#2aa8a0', hem='#b08ae8', hair='#1a1230', hair_d='#0a0616', lip='#c03858', metal='#e8c050')
+HAG = dict(skin='#8a9a78', skin_d='#5e6c52', robe='#3a1a40', robe_2='#4a2238', hem='#2a1030', hair='#d0ccc4', hair_d='#908880', lip='#4a3a3a', metal='#8a8070')
 
 
 def form(mats, kind):

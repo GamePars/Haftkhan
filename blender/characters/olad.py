@@ -8,8 +8,8 @@ import common as K
 import numpy as np
 from mathutils import Vector
 
-SKIN, SKIN_D = '#e6b48c', '#c89060'
-STEEL, STEEL_D, LEATHER, BOOT = '#c0ccd8', '#262a32', '#5a3a22', '#2a1a12'
+SKIN, SKIN_D = '#eec098', '#d09c68'
+STEEL, STEEL_D, LEATHER, BOOT = '#d0d8e0', '#3a3e48', '#7a5a3a', '#3a2a1e'
 ROPE, ROPE_D, GOLD, PLUME = '#c8a060', '#8a6a34', '#d8a840', '#b0242a'
 
 

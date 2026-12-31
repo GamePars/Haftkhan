@@ -481,7 +481,7 @@ def mix(a, b, k):
     a = np.asarray(a, dtype=np.float64)
     b = np.asarray(b, dtype=np.float64)
     k = np.asarray(k, dtype=np.float64)
-    if k.ndim == 2:
+    if k.ndim == 2 or k.ndim == 0:
         return a * (1 - k) + b * k
     k = k[:, None]
     return a * (1 - k) + b * k

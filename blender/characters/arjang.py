@@ -7,8 +7,8 @@ import common as K
 import numpy as np
 from mathutils import Vector
 
-SKIN, SKIN_HI, HAIR, HAIR_D = '#3a2028', '#5e3444', '#a81c10', '#3a0a06'
-BRONZE, BRONZE_D, GOLD = '#8a5a2a', '#3a2412', '#d8a840'
+SKIN, SKIN_HI, HAIR, HAIR_D = '#5a3040', '#8a4c5c', '#c03018', '#4a1008'
+BRONZE, BRONZE_D, GOLD = '#b07a3a', '#5a3a1a', '#e8b848'
 SASH, BOOT, STEEL, WOOD = '#a02330', '#2a1a12', '#cfd6de', '#5a3a22'
 
 
@@ -24,6 +24,7 @@ def build():
     wr = (0.19 * 1.3 * S + 0.06 * 1.3 * S, 0.03 * S, J['wrist_z'])   # right wrist (x, y, z)
     # ---- red mane: locks from the back of the head over the shoulders + sideburns (bone 'mane')
     bones.append(('mane', hc, (hx, hy, hz + 0.3 * S), 'head'))
+    bones.append(('spear', (wr[0], wr[1], wr[2]), (wr[0], wr[1], wr[2] + 0.3 * S), 'arm_R_fore'))
     m = K.M()
     nz = hz - 0.1 * S
     r0 = 0.14 * HS * S
@@ -69,14 +70,14 @@ def build():
     m = K.M()
     m.cyl((wr[0], wr[1], wr[2] - 0.7 * S), (wr[0], wr[1], wr[2] + 0.95 * S), 0.03 * S, 0.028 * S, seg=10)
     m.ball((wr[0], wr[1], wr[2] - 0.7 * S), 0.045 * S, seg=8, ring=6)   # butt spike
-    objs.append((m.obj('spear_shaft', mats['vc']), 'arm_R_fore', 'wood'))
+    objs.append((m.obj('spear_shaft', mats['vc']), 'spear', 'wood'))
     m = K.M()
     zt = wr[2] + 0.95 * S
     m.lathe([(0.0, 0.42 * S), (0.055 * S, 0.3 * S), (0.065 * S, 0.15 * S), (0.04 * S, 0.0), (0.05 * S, -0.06 * S)], seg=8, c=(wr[0], wr[1], zt), scale=(1.0, 0.4, 1.0))
-    objs.append((m.obj('spear_blade', mats['metal']), 'arm_R_fore', 'steel'))
+    objs.append((m.obj('spear_blade', mats['metal']), 'spear', 'steel'))
     m = K.M()
     m.lathe([(0.045 * S, -0.1 * S), (0.06 * S, 0.0), (0.045 * S, 0.1 * S)], seg=10, c=(wr[0], wr[1], zt - 0.08 * S))
-    objs.append((m.obj('spear_socket', mats['metal']), 'arm_R_fore', 'gold'))
+    objs.append((m.obj('spear_socket', mats['metal']), 'spear', 'gold'))
 
     # ---- weights
     K.humanoid_weights(objs[0][0], H['masks'])
@@ -87,7 +88,7 @@ def build():
         x, z = P[:, 0], P[:, 2]
         col = np.repeat(np.array([K.hexn(SKIN)]), len(P), axis=0)
         col = K.mix(col, K.hexn(SKIN_HI), (K.vnoise(P, 2.2, 4) * 0.5 + 0.5) * 0.35)
-        col = col * (0.70 + 0.30 * K.hstep(0.1 * S, 2.6 * S, z))[:, None]   # darker towards the feet
+        col = col * (0.8 + 0.2 * K.hstep(0.1 * S, 2.6 * S, z))[:, None]   # darker towards the feet
         col = K.mix(col, K.hexn('#1a0c12'), mm['hips'] * K.hstep(J['hip'] + 0.10 * S, J['hip'] - 0.02 * S, z) * 0.6)   # groin shadow
         # bronze scale armour on the torso (rows of scales)
         armour = mm['torso'] * (1 - K.hstep(J['sh'] - 0.1 * S, J['sh'], z)) * K.hstep(J['hip'] - 0.02 * S, J['hip'] + 0.04 * S, z) * (1 - mm['arm'] * (1 - K.hstep(J['sh'] - 0.25 * S, J['sh'] - 0.18 * S, z)))
@@ -112,7 +113,7 @@ def build():
         elif tag == 'hair':
             K.paint(ob, lambda P: K.mix(K.hexn(HAIR_D), K.hexn(HAIR), K.hstep(0.3, 0.7, K.vnoise(P * np.array([[3, 3, 1]]), 1, 3) * 0.5 + 0.5)))
         elif tag == 'iron':
-            K.paint(ob, lambda P: K.mix(K.hexn('#3a3a44'), K.hexn('#1a1a20'), K.hstep(0.3, 0.7, K.vnoise(P, 3, 6) * 0.5 + 0.5) * 0.7))
+            K.paint(ob, lambda P: K.mix(K.hexn('#4a4a56'), K.hexn('#26262e'), K.hstep(0.3, 0.7, K.vnoise(P, 3, 6) * 0.5 + 0.5) * 0.7))
         elif tag == 'gold':
             K.paint(ob, lambda P: K.hexn(GOLD))
         elif tag == 'bronze':
