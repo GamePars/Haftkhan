@@ -130,7 +130,7 @@ export const UI = {
     const show = SHOW[name] || [];
     SCREENS.forEach((s) => this.el[s].classList.toggle('hidden', !show.includes(s)));
     if (name !== 'meta') this.el['screen-meta'].classList.add('hidden');
-    HUD.setVisible(!['menu', 'mode', 'map', 'over'].includes(name));
+    HUD.setVisible(!['menu', 'mode', 'map', 'over', 'pause'].includes(name)); // the pause dialog carries its own stats
     if (name !== 'menu') this.el['modal-daily'].classList.add('hidden');
   },
   closeSheets() { this.el['screen-mode'].classList.add('hidden'); this.el['screen-profile'].classList.add('hidden'); },
