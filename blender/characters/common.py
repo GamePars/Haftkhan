@@ -1,0 +1,852 @@
+"""Shared toolkit for the Haft Khan character builds (Blender 4.5 LTS, background mode).
+
+Conventions (ART_UX_BIBLE_2.2 §7): metres, Z up, the model faces +Y in Blender (= -Z in three.js, the game's
+forward direction), +X is the model's right side, origin on the ground between the feet.
+
+Rigging convention: bones are created limb-aligned for automatic (bone-heat) weights, then re-oriented to point
+straight up with roll 0 (`Rig.upright()`). Every bone's rest frame relative to its parent is then the identity
+(X lateral, Y up, Z back in three.js), so `Rig.rot(name, x, y, z)` and direct `.rotation.x` writes behave exactly
+like the legacy group rigs (game.js sets `hero.armR.up.rotation.x` and lion obstacle legs directly).
+
+Usage from a model script (run with `blender --background --factory-startup --python-exit-code 1 --python x.py -- out.glb
+[--render DIR]`):  `sys.path.insert(0, dirname(__file__)); import common as K`.
+"""
+import bpy, bmesh, math, os, sys, time
+import numpy as np
+from mathutils import Vector, Matrix, Quaternion
+
+UP = Vector((0, 0, 1))
+
+
+# ------------------------------------------------------------------ scene / materials
+def reset():
+    """Empty scene and datablocks (no default cube / light / camera) + a World (Workbench renders black without one)."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    w = bpy.data.worlds.new('hk_world')
+    w.use_nodes = True
+    w.node_tree.nodes['Background'].inputs[0].default_value = (0.36, 0.58, 0.86, 1)
+    w.color = (0.42, 0.62, 0.86)
+    bpy.context.scene.world = w
+    for coll in (bpy.data.meshes, bpy.data.materials, bpy.data.armatures, bpy.data.cameras, bpy.data.lights,
+                 bpy.data.worlds, bpy.data.images, bpy.data.actions):
+        for b in list(coll):
+            if b.users == 0:
+                coll.remove(b)
+
+
+def _lin(c):
+    c = c / 255.0 if c > 1.0 else c
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def hexc(h, a=1.0):
+    """'#e8b84a' → linear RGBA tuple (Principled base colours and glTF factors are linear)."""
+    h = h.lstrip('#')
+    return (_lin(int(h[0:2], 16)), _lin(int(h[2:4], 16)), _lin(int(h[4:6], 16)), a)
+
+
+def hexn(h):
+    """'#e8b84a' → numpy RGB array (linear) for the paint callbacks."""
+    return np.array(hexc(h)[:3], dtype=np.float64)
+
+
+def material(name, color=None, metallic=0.0, roughness=0.6, emit=None, emit_strength=1.0, vc=False, double=False):
+    """Principled material. Name hints consumed by gfx/stylize.js: metal_*, emit_*, glass_*, norim_*.
+    vc=True links a Vertex Color node (layer "Col") to Base Color → exports COLOR_0."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = hexc(color) if isinstance(color, str) else (color or (1, 1, 1, 1))
+    b.inputs["Metallic"].default_value = metallic
+    b.inputs["Roughness"].default_value = roughness
+    if emit is not None:
+        b.inputs["Emission Color"].default_value = hexc(emit) if isinstance(emit, str) else emit
+        b.inputs["Emission Strength"].default_value = emit_strength
+    if vc:
+        attr = nt.nodes.new("ShaderNodeVertexColor")
+        attr.layer_name = "Col"
+        b.inputs["Base Color"].default_value = (1, 1, 1, 1)
+        nt.links.new(attr.outputs["Color"], b.inputs["Base Color"])
+    m.use_backface_culling = not double
+    return m
+
+
+# ------------------------------------------------------------------ mesh building (bmesh)
+def _mat(c, r=None, rot=None):
+    """translation @ rotation @ scale. rot: 4x4 Matrix, Quaternion or (rx, ry, rz) Euler XYZ tuple."""
+    M = Matrix.Translation(Vector(c))
+    if rot is not None:
+        if isinstance(rot, Matrix):
+            R = rot
+        elif isinstance(rot, Quaternion):
+            R = rot.to_matrix().to_4x4()
+        else:
+            R = Matrix.Rotation(rot[2], 4, 'Z') @ Matrix.Rotation(rot[1], 4, 'Y') @ Matrix.Rotation(rot[0], 4, 'X')
+        M = M @ R
+    if r is not None:
+        M = M @ Matrix.Diagonal((r[0], r[1], r[2], 1.0))
+    return M
+
+
+def _zrot(d):
+    """rotation matrix mapping +Z onto direction d."""
+    d = Vector(d).normalized()
+    return Vector((0, 0, 1)).rotation_difference(d).to_matrix().to_4x4()
+
+
+def _cr(p0, p1, p2, p3, t):
+    """Catmull-Rom interpolation (works on tuples / Vectors of any length)."""
+    t2, t3 = t * t, t * t * t
+    n = len(p1)
+    return tuple(0.5 * ((2 * p1[i]) + (-p0[i] + p2[i]) * t + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t2
+                        + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * t3) for i in range(n))
+
+
+def _dense(ctrl, steps):
+    """Catmull-Rom through control tuples; returns len = (n-1)*steps + 1 samples (end points clamped)."""
+    P = [tuple(float(v) for v in p) for p in ctrl]
+    if len(P) == 2:
+        return [tuple(P[0][i] + (P[1][i] - P[0][i]) * k / steps for i in range(len(P[0]))) for k in range(steps + 1)]
+    n = len(P)
+    ext = [P[0]] + P + [P[-1]]
+    out = []
+    for i in range(1, n):
+        for k in range(steps):
+            out.append(_cr(ext[i - 1], ext[i], ext[i + 1], ext[i + 2], k / steps))
+    out.append(P[-1])
+    return out
+
+
+class M:
+    """Accumulates primitives into one bmesh; `obj()` makes an object. Positions in metres, world (object at origin)."""
+
+    def __init__(self):
+        self.bm = bmesh.new()
+
+    def _xform(self, verts, c, r=None, rot=None):
+        bmesh.ops.transform(self.bm, matrix=_mat(c, r, rot), verts=verts)
+
+    def ell(self, c, r, rot=None, seg=16, ring=10):
+        """ellipsoid: c centre, r radii (x, y, z), rot optional (Euler tuple, Quaternion or Matrix)."""
+        v = bmesh.ops.create_uvsphere(self.bm, u_segments=seg, v_segments=ring, radius=1.0)['verts']
+        self._xform(v, c, r, rot)
+        return v
+
+    def ball(self, c, rad, seg=16, ring=10):
+        return self.ell(c, (rad, rad, rad), None, seg, ring)
+
+    def box(self, c, size, rot=None):
+        v = bmesh.ops.create_cube(self.bm, size=1.0)['verts']
+        self._xform(v, c, size, rot)
+        return v
+
+    def cyl(self, p0, p1, r0, r1=None, seg=12, cap=True):
+        """truncated cone from p0 (radius r0) to p1 (radius r1), capped with n-gons."""
+        r1 = r0 if r1 is None else r1
+        p0, p1 = Vector(p0), Vector(p1)
+        d = p1 - p0
+        Mx = Matrix.Translation((p0 + p1) * 0.5) @ _zrot(d)
+        return bmesh.ops.create_cone(self.bm, cap_ends=cap, cap_tris=False, segments=seg, radius1=r0, radius2=r1, depth=d.length, matrix=Mx)['verts']
+
+    def sweep(self, ctrl, sections=12, steps=3, cap0=True, cap1=True, ncap=3, ref=UP, power=2.0, shape=None):
+        """Loft a cross-section along a Catmull-Rom curve.
+        ctrl: [(x, y, z, rx, ry), ...] or [(x, y, z, rx, r_up, r_down), ...] (asymmetric: ry = radius along +U, r_down
+        along -U); rx is the lateral radius. power: superellipse exponent (2 = ellipse, >2 boxier).
+        ref: a vector that is 'up' for the cross-section (switched when parallel to the tangent).
+        shape(angle, t) → radial multiplier (flutes / ridges along the sweep; t = 0..1 along the curve)."""
+        D = _dense(ctrl, steps)
+        asy = len(ctrl[0]) == 6
+        n = len(D)
+        P = [Vector(d[:3]) for d in D]
+        T = []
+        for i in range(n):
+            T.append((P[min(i + 1, n - 1)] - P[max(i - 1, 0)]).normalized())
+        r = Vector(ref)
+        if abs(T[0].dot(r)) > 0.95:
+            r = Vector((0, 1, 0)) if abs(T[0].dot(Vector((0, 1, 0)))) < 0.9 else Vector((1, 0, 0))
+        S = [(T[0].cross(r)).normalized()]
+        U = [S[0].cross(T[0])]
+        for i in range(1, n):
+            q = T[i - 1].rotation_difference(T[i])
+            s = (q @ S[-1]).normalized()
+            S.append(s)
+            U.append(s.cross(T[i]))
+        ringv = []
+        pe = 2.0 / power
+        for i in range(n):
+            rx = max(D[i][3], 1e-4)
+            ru = max(D[i][4], 1e-4) if asy else rx
+            rd = max(D[i][5], 1e-4) if asy else ru
+            ring = []
+            for k in range(sections):
+                a = 2 * math.pi * k / sections
+                ca, sa = math.cos(a), math.sin(a)
+                c1 = math.copysign(abs(ca) ** pe, ca)
+                s1 = math.copysign(abs(sa) ** pe, sa)
+                rr = ru if s1 >= 0 else rd
+                ks = shape(a, i / (n - 1)) if shape else 1.0
+                ring.append(self.bm.verts.new(P[i] + (S[i] * (rx * c1) + U[i] * (rr * s1)) * ks))
+            ringv.append(ring)
+        self._rings(ringv, cap0, cap1, T[0], T[-1], D[0][3], D[0][4], D[-1][3], D[-1][4], ncap)
+        return ringv
+
+    def _rings(self, ringv, cap0, cap1, t0, t1, rx0, ry0, rx1, ry1, ncap):
+        """connect consecutive rings with quads; dome (or n-gon) caps at both ends so the shell is closed."""
+        bm = self.bm
+        k0 = len(ringv[0])
+        for i in range(len(ringv) - 1):
+            a, b = ringv[i], ringv[i + 1]
+            for k in range(k0):
+                bm.faces.new((a[k], a[(k + 1) % k0], b[(k + 1) % k0], b[k]))
+        for cap, ring, t, rad, sgn in ((cap0, ringv[0], t0, (rx0 + ry0) * 0.5, -1), (cap1, ringv[-1], t1, (rx1 + ry1) * 0.5, 1)):
+            if not cap:
+                bm.faces.new(ring)
+                continue
+            ctr = Vector((0, 0, 0))
+            for v in ring:
+                ctr += v.co
+            ctr /= k0
+            prev = ring
+            for j in range(1, ncap):
+                ph = (j / ncap) * math.pi / 2
+                c = ctr + t * (sgn * rad * math.sin(ph))
+                cur = [bm.verts.new(c + (v.co - ctr) * math.cos(ph)) for v in ring]
+                for k in range(k0):
+                    bm.faces.new((prev[k], prev[(k + 1) % k0], cur[(k + 1) % k0], cur[k]))
+                prev = cur
+            pole = bm.verts.new(ctr + t * (sgn * rad))
+            for k in range(k0):
+                bm.faces.new((prev[k], prev[(k + 1) % k0], pole))
+
+    def lathe(self, profile, seg=16, c=(0, 0, 0), scale=(1, 1, 1), rot=None, closed_ends=True):
+        """revolve a (radius, z) profile around Z at c; scale=(sx, sy, sz); rot applied about c."""
+        bm = self.bm
+        c = Vector(c)
+        rings = []
+        for (r, z) in profile:
+            rings.append([bm.verts.new((c.x + r * scale[0] * math.cos(a), c.y + r * scale[1] * math.sin(a), c.z + z * scale[2]))
+                          for a in (2 * math.pi * k / seg for k in range(seg))])
+        for i in range(len(rings) - 1):
+            a, b = rings[i], rings[i + 1]
+            for k in range(seg):
+                bm.faces.new((a[k], a[(k + 1) % seg], b[(k + 1) % seg], b[k]))
+        if closed_ends:
+            for ring, z in ((rings[0], profile[0][1]), (rings[-1], profile[-1][1])):
+                ctr = bm.verts.new((c.x, c.y, c.z + z * scale[2]))
+                for k in range(seg):
+                    tri = (ring[k], ring[(k + 1) % seg], ctr)
+                    bm.faces.new(tri if ring is rings[-1] else tri[::-1])
+        v = [vv for ring in rings for vv in ring]
+        if rot is not None:   # rotate about the lathe centre c
+            R = rot if isinstance(rot, Matrix) else Matrix.Rotation(rot[2], 4, 'Z') @ Matrix.Rotation(rot[1], 4, 'Y') @ Matrix.Rotation(rot[0], 4, 'X')
+            bmesh.ops.transform(self.bm, matrix=Matrix.Translation(c) @ R @ Matrix.Translation(-c), verts=v)
+        return rings
+
+    def curtain(self, grid, thickness=0.02, close_u=False):
+        """thin closed shell from a grid[i][j] of points (i: along, j: across) — hair sheets, capes, blankets."""
+        bm = self.bm
+        R, C = len(grid), len(grid[0])
+
+        def nrm(i, j):
+            du = grid[(i + 1) % R][j] - grid[(i - 1) % R][j] if close_u else grid[min(i + 1, R - 1)][j] - grid[max(i - 1, 0)][j]
+            dv = grid[i][min(j + 1, C - 1)] - grid[i][max(j - 1, 0)]
+            n = du.cross(dv)
+            return n.normalized() if n.length > 1e-9 else Vector((0, 0, 1))
+
+        outer = [[bm.verts.new(grid[i][j]) for j in range(C)] for i in range(R)]
+        inner = [[bm.verts.new(grid[i][j] - nrm(i, j) * thickness) for j in range(C)] for i in range(R)]
+        rows = R if close_u else R - 1
+        for i in range(rows):
+            i2 = (i + 1) % R
+            for j in range(C - 1):
+                bm.faces.new((outer[i][j], outer[i][j + 1], outer[i2][j + 1], outer[i2][j]))
+                bm.faces.new((inner[i][j], inner[i2][j], inner[i2][j + 1], inner[i][j + 1]))
+        if not close_u:
+            for i in (0, R - 1):
+                for j in range(C - 1):
+                    bm.faces.new((outer[i][j], outer[i][j + 1], inner[i][j + 1], inner[i][j]))
+        for j in (0, C - 1):
+            for i in range(rows):
+                i2 = (i + 1) % R
+                bm.faces.new((outer[i][j], inner[i][j], inner[i2][j], outer[i2][j]))
+        return outer
+
+    def grid(self, c, size, n=8, rot=None):
+        """subdivided plane (x by y) at c facing +Z."""
+        nx, ny = n if isinstance(n, tuple) else (n, n)
+        verts = [[self.bm.verts.new((c[0] - size[0] / 2 + size[0] * i / nx, c[1] - size[1] / 2 + size[1] * j / ny, c[2]))
+                  for j in range(ny + 1)] for i in range(nx + 1)]
+        for i in range(nx):
+            for j in range(ny):
+                self.bm.faces.new((verts[i][j], verts[i + 1][j], verts[i + 1][j + 1], verts[i][j + 1]))
+        if rot is not None:
+            self._xform([v for col in verts for v in col], (c[0], c[1], c[2]), None, rot)
+        return verts
+
+    def obj(self, name, mat, smooth=True, sharp_angle=None, recalc=True):
+        me = bpy.data.meshes.new(name)
+        if recalc:
+            bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        self.bm.to_mesh(me)
+        self.bm.free()
+        ob = bpy.data.objects.new(name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        if mat is not None:
+            me.materials.append(mat)
+        shade(ob, smooth, sharp_angle)
+        return ob
+
+
+def act(ob):
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+
+
+def shade(ob, smooth=True, sharp_angle=None):
+    """smooth shading; with sharp_angle (degrees) edges above the angle stay crisp (autosmooth)."""
+    act(ob)
+    if smooth:
+        if sharp_angle is None:
+            bpy.ops.object.shade_smooth()
+        else:
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(sharp_angle))
+    else:
+        bpy.ops.object.shade_flat()
+
+
+# ------------------------------------------------------------------ sculpt pass: union → remesh → smooth → decimate
+def sculpt(ob, voxel, smooth_iters=6, target=None, smooth_factor=0.5, volume=True):
+    """Union of overlapping shells (voxel remesh), Laplacian smoothing, then decimate to `target` triangles."""
+    act(ob)
+    me = ob.data
+    me.remesh_voxel_size = voxel
+    me.remesh_voxel_adaptivity = 0
+    me.use_remesh_fix_poles = True
+    bpy.ops.object.voxel_remesh()
+    if smooth_iters > 0:
+        md = ob.modifiers.new('smooth', 'LAPLACIANSMOOTH')
+        md.iterations = smooth_iters
+        md.lambda_factor = smooth_factor
+        md.use_volume_preserve = volume
+        bpy.ops.object.modifier_apply(modifier=md.name)
+    tris = sum(len(p.vertices) - 2 for p in me.polygons)
+    if target is not None and tris > target:
+        md = ob.modifiers.new('dec', 'DECIMATE')
+        md.decimate_type = 'COLLAPSE'
+        md.ratio = target / tris
+        md.use_collapse_triangulate = True
+        bpy.ops.object.modifier_apply(modifier=md.name)
+    shade(ob, True)
+    return tri_count(ob)
+
+
+def decimate(ob, target):
+    tris = tri_count(ob)
+    if tris <= target:
+        return tris
+    act(ob)
+    md = ob.modifiers.new('dec', 'DECIMATE')
+    md.decimate_type = 'COLLAPSE'
+    md.ratio = target / tris
+    md.use_collapse_triangulate = True
+    bpy.ops.object.modifier_apply(modifier=md.name)
+    return tri_count(ob)
+
+
+def tri_count(ob):
+    return sum(len(p.vertices) - 2 for p in ob.data.polygons)
+
+
+def merge(objs, name, target=None):
+    """join objects into one mesh object (keeps vertex groups), remove unused material slots."""
+    objs = [o for o in objs if o and o.name in bpy.data.objects]
+    act(objs[0])
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    if len(objs) > 1:
+        bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active
+    ob.name = name
+    ob.data.name = name
+    bpy.ops.object.material_slot_remove_unused()
+    if target is not None:
+        decimate(ob, target)
+    return ob
+
+
+# ------------------------------------------------------------------ vertex colours (numpy)
+def paint(ob, fn, layer='Col'):
+    """create/overwrite a POINT colour attribute from fn(P) — P: (N,3) float64 positions → (N,3) linear RGB."""
+    me = ob.data
+    n = len(me.vertices)
+    co = np.zeros(n * 3)
+    me.vertices.foreach_get('co', co)
+    col = np.clip(np.asarray(fn(co.reshape(n, 3)), dtype=np.float64), 0, 1)
+    if col.ndim == 1:
+        col = np.repeat(col[None, :], n, axis=0)
+    rgba = np.ones((n, 4))
+    rgba[:, :3] = col
+    if layer in ob.data.color_attributes:
+        ob.data.color_attributes.remove(ob.data.color_attributes[layer])
+    at = me.color_attributes.new(name=layer, type='FLOAT_COLOR', domain='POINT')
+    at.data.foreach_set('color', rgba.ravel())
+    ob.data.color_attributes.active_color = at
+    ob.data.color_attributes.render_color_index = 0
+    return at
+
+
+def paint_indexed(objs, fn, bone_attr='bone'):
+    """per-object colour: paint each object with fn(P, tag) and remember its bone for rigid skinning."""
+    for ob, bone, tag in objs:
+        paint(ob, lambda P, t=tag: fn(P, t))
+        ob['_bone'] = bone
+
+
+def hstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _hash(ix, iy, iz, seed):
+    h = (ix.astype(np.int64) * 73856093) ^ (iy.astype(np.int64) * 19349663) ^ (iz.astype(np.int64) * 83492791) ^ (int(seed) * 2654435761)
+    h = (h ^ (h >> 13)) * 1274126177
+    h = h ^ (h >> 16)
+    return (h & 0xFFFFFF).astype(np.float64) / float(0x1000000)
+
+
+def vnoise(P, freq, seed=0):
+    """lattice value noise in [-1,1] (trilinear, smooth), vectorised over P (N,3)."""
+    Q = P * freq
+    i = np.floor(Q)
+    f = Q - i
+    f = f * f * (3 - 2 * f)
+    ix, iy, iz = i[:, 0], i[:, 1], i[:, 2]
+    c = _hash(ix, iy, iz, seed)
+    out = np.zeros(len(P))
+    w = np.zeros(len(P))
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                wgt = (f[:, 0] if dx else 1 - f[:, 0]) * (f[:, 1] if dy else 1 - f[:, 1]) * (f[:, 2] if dz else 1 - f[:, 2])
+                out += wgt * _hash(ix + dx, iy + dy, iz + dz, seed)
+    return out * 2 - 1
+
+
+def fbm(P, freq, seed=0, octaves=3, gain=0.5):
+    s = np.zeros(len(P))
+    a = 1.0
+    for o in range(octaves):
+        s += a * vnoise(P, freq * (2 ** o), seed + 17 * o)
+        a *= gain
+    return s / sum(gain ** o for o in range(octaves))
+
+
+def worley(P, freq, seed=0, jitter=0.9):
+    """F1 distance to jittered feature points on a 3D grid of cell size 1/freq → (N,) distances in cell units."""
+    Q = P * freq
+    i = np.floor(Q)
+    best = np.full(len(P), 1e9)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                cx, cy, cz = i[:, 0] + dx, i[:, 1] + dy, i[:, 2] + dz
+                px = cx + 0.5 + jitter * (_hash(cx, cy, cz, seed) - 0.5)
+                py = cy + 0.5 + jitter * (_hash(cx, cy, cz, seed + 101) - 0.5)
+                pz = cz + 0.5 + jitter * (_hash(cx, cy, cz, seed + 202) - 0.5)
+                d = (Q[:, 0] - px) ** 2 + (Q[:, 1] - py) ** 2 + (Q[:, 2] - pz) ** 2
+                best = np.minimum(best, d)
+    return np.sqrt(best)
+
+
+def cellid(P, freq, seed=0):
+    """id of the grid cell containing each point (for per-cell random values such as rosette sizes)."""
+    i = np.floor(P * freq)
+    return _hash(i[:, 0], i[:, 1], i[:, 2], seed)
+
+
+def rosettes(P, freq, size, soft=0.12, seed=0, jitter=0.9, stretch=(1, 1, 1)):
+    """spot mask (1 inside a spot) from Worley F1: spots of radius `size` (in cell units, 0..0.7)."""
+    Q = P * np.array(stretch)
+    f1 = worley(Q, freq, seed, jitter)
+    sz = size * (0.6 + 0.8 * cellid(Q, freq, seed + 5))
+    return 1 - hstep(sz - soft, sz + soft, f1)
+
+
+def mix(a, b, k):
+    """a, b colours (3,) or (N,3), k (N,) or scalar → blended (N,3)."""
+    a = np.asarray(a, dtype=np.float64)
+    b = np.asarray(b, dtype=np.float64)
+    k = np.asarray(k, dtype=np.float64)
+    if k.ndim == 2:
+        return a * (1 - k) + b * k
+    k = k[:, None]
+    return a * (1 - k) + b * k
+
+
+def fbm_col(a, b, P, freq, seed=0, octaves=2):
+    k = (fbm(P, freq, seed, octaves) * 0.5 + 0.5)
+    return mix(a, b, k)
+
+
+def gyroid(P, freq):
+    """TPMS gyroid pattern in [-1,1] — used for ornamental lattice (girih-like bands)."""
+    Q = P * freq
+    return np.sin(Q[:, 0]) * np.cos(Q[:, 1]) + np.sin(Q[:, 1]) * np.cos(Q[:, 2]) + np.sin(Q[:, 2]) * np.cos(Q[:, 0])
+
+
+# ------------------------------------------------------------------ rigging
+def armature(name, bones):
+    """bones: list of (name, head, tail, parent). Returns the armature object (limb-aligned for skinning)."""
+    ad = bpy.data.armatures.new(name)
+    ob = bpy.data.objects.new(name, ad)
+    bpy.context.scene.collection.objects.link(ob)
+    act(ob)
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = {}
+    for (n, h, t, p) in bones:
+        b = ad.edit_bones.new(n)
+        b.head = Vector(h)
+        b.tail = Vector(t)
+        b.roll = 0.0
+        if p:
+            b.parent = eb[p]
+            b.use_connect = False
+        eb[n] = b
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return ob
+
+
+def auto_weights(meshes, rig):
+    """parent_set(ARMATURE_AUTO); verifies every bone group got weights, otherwise falls back to envelope weights."""
+    for o in meshes:
+        act(o)
+    for o in meshes:
+        o.select_set(True)
+    rig.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    for o in meshes:
+        groups = {g.index: 0.0 for g in o.vertex_groups}
+        for v in o.data.vertices:
+            for ge in v.groups:
+                groups[ge.group] += ge.weight
+        if not groups or min(groups.values()) <= 1e-6:
+            print('AUTO-WEIGHTS incomplete on', o.name, {o.vertex_groups[i].name: round(w, 2) for i, w in groups.items() if w <= 1e-6})
+            return False
+    return True
+
+
+def envelope_weights(meshes, rig):
+    for o in meshes:
+        act(o)
+    for o in meshes:
+        o.select_set(True)
+    rig.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.parent_set(type='ARMATURE_ENVELOPE')
+
+
+def rigid(ob, bone):
+    """bind a whole object to one bone (weight 1)."""
+    if ob.name not in bpy.data.objects:
+        return
+    for g in list(ob.vertex_groups):
+        ob.vertex_groups.remove(g)
+    ob.vertex_groups.new(name=bone).add(range(len(ob.data.vertices)), 1.0, 'REPLACE')
+
+
+def lock_weights(ob, mask_fn, bone):
+    """force vertices where mask_fn(P) is True to 100% `bone` (keeps props / clothing rigid on top of auto weights)."""
+    me = ob.data
+    n = len(me.vertices)
+    co = np.zeros(n * 3)
+    me.vertices.foreach_get('co', co)
+    sel = np.nonzero(np.asarray(mask_fn(co.reshape(n, 3)), dtype=bool))[0]
+    if len(sel) == 0:
+        return
+    vg = ob.vertex_groups[bone] if bone in ob.vertex_groups else ob.vertex_groups.new(name=bone)
+    # remove those vertices from all other groups, then add full weight
+    for g in ob.vertex_groups:
+        for i in sel:
+            if g.index != vg.index:
+                try:
+                    g.remove([int(i)])
+                except RuntimeError:
+                    pass
+    vg.add([int(i) for i in sel], 1.0, 'REPLACE')
+
+
+def has_weights(ob):
+    return bool(ob.vertex_groups) and any(v.groups for v in ob.data.vertices)
+
+
+def weight(ob, fn):
+    """analytic skin weights: fn(P) → {bone: (N,) weights} (P = (N,3) rest positions). Normalised, pruned (<0.02),
+    at most 4 influences, every vertex bound (falls back to its strongest bone)."""
+    me = ob.data
+    n = len(me.vertices)
+    co = np.zeros(n * 3)
+    me.vertices.foreach_get('co', co)
+    W = fn(co.reshape(n, 3))
+    names = list(W)
+    M = np.zeros((n, len(names)))
+    for j, k in enumerate(names):
+        w = np.asarray(W[k], dtype=np.float64)
+        M[:, j] = w if w.ndim == 1 else w[:, 0]
+    raw = M.copy()
+    M = np.where(M < 0.02, 0.0, M)
+    empty = M.sum(axis=1) <= 1e-9
+    M[empty, raw[empty].argmax(axis=1)] = 1.0
+    order = np.argsort(-M, axis=1)
+    for r in range(4, M.shape[1]):
+        M[np.arange(n), order[:, r]] = 0.0
+    M /= M.sum(axis=1, keepdims=True)
+    for g in list(ob.vertex_groups):
+        ob.vertex_groups.remove(g)
+    for j, k in enumerate(names):
+        idx = np.nonzero(M[:, j] > 0)[0]
+        if len(idx):
+            vg = ob.vertex_groups.new(name=k)
+            for i in idx:
+                vg.add([int(i)], float(M[i, j]), 'REPLACE')
+    return M
+
+
+def bind(objs, rig):
+    """ensure every object has the armature modifier and is parented to the rig (no double parenting)."""
+    for ob in objs:
+        act(ob)
+        if ob.parent != rig:
+            mw = ob.matrix_world.copy()
+            ob.parent = rig
+            ob.parent_type = 'OBJECT'
+            ob.matrix_parent_inverse = rig.matrix_world.inverted()
+            ob.matrix_world = mw
+        if not any(m.type == 'ARMATURE' and m.object == rig for m in ob.modifiers):
+            md = ob.modifiers.new('Armature', 'ARMATURE')
+            md.object = rig
+            md.use_vertex_groups = True
+
+
+def upright(rig):
+    """point every bone straight up with roll 0 (keep heads) → identity rest frames relative to the parents."""
+    act(rig)
+    bpy.ops.object.mode_set(mode='EDIT')
+    for b in rig.data.edit_bones:
+        b.tail = b.head + Vector((0, 0, 0.12))
+        b.roll = 0.0
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.update()
+
+
+# ------------------------------------------------------------------ export
+def export(path, rig=None):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    kwargs = dict(filepath=path, export_format='GLB', export_apply=True, export_yup=True, export_animations=False,
+                  export_vertex_color='ACTIVE', export_texcoords=False, export_normals=True, use_selection=False,
+                  export_materials='EXPORT', export_extras=False, export_skins=True)
+    try:
+        bpy.ops.export_scene.gltf(**kwargs)
+    except TypeError:
+        kwargs.pop('export_vertex_color')
+        kwargs['export_vertex_color'] = 'ACTIVE'
+        bpy.ops.export_scene.gltf(**kwargs)
+    return os.path.getsize(path)
+
+
+def report(path):
+    """(tris, verts, bytes, bones) from the written glb."""
+    import json, struct
+    b = open(path, 'rb').read()
+    ln = struct.unpack('<I', b[12:16])[0]
+    j = json.loads(b[20:20 + ln])
+    tris = 0
+    verts = 0
+    for m in j['meshes']:
+        for p in m['primitives']:
+            acc = j['accessors'][p['indices']] if 'indices' in p else j['accessors'][p['attributes']['POSITION']]
+            tris += acc['count'] // 3
+            verts += j['accessors'][p['attributes']['POSITION']]['count']
+    bones = [j['nodes'][n]['name'] for s in j.get('skins', []) for n in s['joints']]
+    return tris, verts, len(b), bones
+
+
+# ------------------------------------------------------------------ in-Blender preview (software GL / Cycles CPU)
+def _render_setup(scene, engine):
+    scene.render.engine = engine
+    scene.render.image_settings.file_format = 'PNG'
+    scene.render.film_transparent = False
+    if engine == 'CYCLES':
+        scene.cycles.samples = 24
+        scene.cycles.device = 'CPU'
+        scene.cycles.use_denoising = True
+        scene.cycles.max_bounces = 4
+        scene.render.resolution_percentage = 100
+        scene.view_settings.view_transform = 'AgX'
+        w = bpy.data.worlds.new('preview_world')
+        scene.world = w
+        w.use_nodes = True
+        bg = w.node_tree.nodes['Background']
+        bg.inputs[0].default_value = (0.36, 0.58, 0.86, 1)
+        bg.inputs[1].default_value = 0.9
+    else:
+        scene.view_settings.view_transform = 'Standard'
+        sh = scene.display.shading
+        sh.light = 'STUDIO'
+        sh.studio_light = 'Default'
+        sh.studiolight_rotate_z = math.radians(-30)
+        sh.show_specular_highlight = True
+        sh.color_type = 'VERTEX'
+        sh.show_shadows = True
+        sh.shadow_intensity = 0.5
+        sh.show_cavity = True
+        sh.cavity_type = 'WORLD'
+        sh.cavity_ridge_factor = 0.6
+        sh.cavity_valley_factor = 1.2
+        sh.show_object_outline = True
+        sh.object_outline_color = (0.09, 0.05, 0.04)
+        sh.background_type = 'WORLD'
+
+
+VIEWS = {'front': (180, 8), 'back': (0, 8), 'right': (90, 5), 'left': (-90, 5), 'q34': (135, 12), 'q34b': (40, 12),
+         'game': (12, 26), 'top': (0, 80)}
+
+
+def sheet(out_png, views=('front', 'right', 'back', 'q34', 'game', 'left'), res=320, engine='BLENDER_WORKBENCH', lens=50, pad=1.08, floor=True, focus=None):
+    """render `views` of the whole scene into one contact sheet (Blender's Workbench with vertex colours, or Cycles CPU)."""
+    import numpy as np
+    scene = bpy.context.scene
+    objs = [o for o in scene.objects if o.type in ('MESH', 'ARMATURE')]
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in objs:
+        if o.type != 'MESH':
+            continue
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        mw = ev.matrix_world
+        pts += [mw @ v.co for v in me.vertices]
+        ev.to_mesh_clear()
+    if not pts:
+        return None
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    center = (lo + hi) * 0.5
+    radius = max((hi - lo).length * 0.5, 0.3)
+    if focus:   # (center, radius): frame a region (close-ups)
+        center, radius = Vector(focus[0]), focus[1]
+    cam_d = bpy.data.cameras.new('pv_cam')
+    cam_d.lens = lens
+    cam = bpy.data.objects.new('pv_cam', cam_d)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    fov = 2 * math.atan(cam_d.sensor_width * 0.5 / lens)
+    dist = radius * pad / math.sin(fov * 0.5)
+    if floor and engine == 'CYCLES':
+        fme = bpy.data.meshes.new('pv_floor')
+        fme.from_pydata([(-20, -20, lo.z), (20, -20, lo.z), (20, 20, lo.z), (-20, 20, lo.z)], [], [(0, 1, 2, 3)])
+        fm = material('pv_floor_mat', '#9fbf72', roughness=1.0)
+        fme.materials.append(fm)
+        fl = bpy.data.objects.new('pv_floor', fme)
+        scene.collection.objects.link(fl)
+        sun_d = bpy.data.lights.new('pv_sun', 'SUN')
+        sun_d.energy = 3.2
+        sun_d.angle = math.radians(8)
+        sun = bpy.data.objects.new('pv_sun', sun_d)
+        scene.collection.objects.link(sun)
+        sun.rotation_euler = (math.radians(50), 0, math.radians(-125))
+    _render_setup(scene, engine)
+    scene.render.resolution_x = res
+    scene.render.resolution_y = res
+    tiles = []
+    for i, v in enumerate(views):
+        yaw, pitch = (VIEWS[v] if isinstance(v, str) else v)
+        th, ph = math.radians(yaw), math.radians(pitch)
+        cam.location = center + Vector((math.cos(ph) * math.sin(th), -math.cos(ph) * math.cos(th), math.sin(ph))) * dist
+        cam.rotation_euler = (math.pi / 2 - ph, 0, th)
+        scene.render.filepath = out_png + f'.part{i}.png'
+        bpy.context.view_layer.update()
+        bpy.ops.render.render(write_still=True)
+        im = bpy.data.images.load(scene.render.filepath, check_existing=False)
+        im.colorspace_settings.name = 'Non-Color'
+        px = np.zeros(res * res * 4, dtype=np.float32)
+        im.pixels.foreach_get(px)
+        bpy.data.images.remove(im)
+        if os.path.exists(scene.render.filepath):
+            os.remove(scene.render.filepath)
+        tiles.append(px.reshape(res, res, 4))
+    n = len(tiles)
+    cols = 3 if n not in (2, 4) else 2
+    rows = (n + cols - 1) // cols
+    S = np.ones((rows * res, cols * res, 4), dtype=np.float32)  # Blender pixel rows run bottom-up: fill rows inverted
+    for i, t in enumerate(tiles):
+        r, c = (rows - 1) - (i // cols), i % cols
+        S[r * res:(r + 1) * res, c * res:(c + 1) * res] = t
+    out = bpy.data.images.new('sheet', S.shape[1], S.shape[0], alpha=True)
+    out.colorspace_settings.name = 'Non-Color'
+    out.pixels.foreach_set(S.ravel())
+    out.filepath_raw = out_png
+    out.file_format = 'PNG'
+    out.save()
+    bpy.data.images.remove(out)
+    bpy.data.objects.remove(cam)
+    bpy.data.cameras.remove(cam_d)
+    if engine == 'CYCLES':
+        for o in ('pv_floor', 'pv_sun'):
+            if o in bpy.data.objects:
+                bpy.data.objects.remove(bpy.data.objects[o])
+    return out_png
+
+
+OPT = {}
+
+
+def argv(default_glb=None):
+    """args after '--' (dash-free: Blender keeps parsing '--xxx' options): <out.glb> [render=DIR] [cy] [views=a,b]
+    [res=320] [noexport] [norender]; returns (glb, render_dir, flags)."""
+    a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    pos = [x for x in a if '=' not in x and not x.endswith('.blend')]
+    glb = pos[0] if pos and (pos[0].endswith('.glb') or default_glb is None or '/' in pos[0]) else default_glb
+    OPT.clear()
+    for x in a:
+        if '=' in x:
+            k, v = x.split('=', 1)
+            OPT[k] = v
+    flags = [x for x in a if '=' not in x and x is not (pos[0] if pos else None)]
+    rdir = OPT.get('render') if OPT.get('render') != '-' else None
+    if rdir is None and 'norender' not in flags and glb:
+        rdir = '/tmp/hk-blender-preview'
+    return glb, (os.path.abspath(rdir) if rdir else None), flags
+
+
+def run(build, script_file, default_name):
+    """entry point: build() → glb + optional preview sheets (Workbench always, Cycles with 'cy')."""
+    glb, rdir, flags = argv(default_glb=default_name)
+    t0 = time.time()
+    reset()
+    rig, meshes = build()
+    if 'noexport' not in flags and glb:
+        size = export(glb)
+        tris, verts, size, bones = report(glb)
+        print(f'EXPORTED {glb}: tris={tris} verts={verts} bytes={size} bones={len(bones)} time={time.time() - t0:.1f}s')
+        print('BONES', ' '.join(bones))
+    if rdir:
+        os.makedirs(rdir, exist_ok=True)
+        name = os.path.splitext(os.path.basename(glb or script_file))[0]
+        views = tuple(OPT.get('views', 'front,right,back,q34,game,left').split(','))
+        res = int(OPT.get('res', 320))
+        focus = None
+        if 'focus' in OPT:   # focus=x,y,z,r
+            f = [float(v) for v in OPT['focus'].split(',')]
+            focus = (f[:3], f[3])
+        t1 = time.time()
+        p = sheet(os.path.join(rdir, name + '-wb.png'), views=views, res=res, focus=focus)
+        print('SHEET', p, f'{time.time() - t1:.1f}s')
+        if 'cy' in flags:
+            p = sheet(os.path.join(rdir, name + '-cy.png'), views=views, res=max(260, int(res * 0.9)), engine='CYCLES', focus=focus)
+            print('SHEET', p, f'{time.time() - t1:.1f}s')
+    return rig, meshes
