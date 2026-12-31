@@ -1,168 +1,199 @@
-// رستم بر رخش — procedural rig with a proper pose system (gallop / leap / crouch / flight / stumble).
+// رستم بر رخش — Blender-built model (assets/models/characters/hero.glb) posed procedurally on its bone rig.
+// Handle contract (game.js / encounters.js): buildHero() → H { group, armR: { up, fore, hand }, armL, mace, torso, aura },
+// animateHero(H, t, dt, st), HERO_TOP_STAND, HERO_TOP_DUCK, setHeroSkin(H, id).
+// Every bone of the rig has an identity rest frame (see blender/characters/common.py → Rig.upright), so a positive
+// rotation.x swings a hanging limb forward and pitches an upright one back, exactly like the legacy group rigs.
 import * as THREE from 'three';
-import { toon, mesh, ell, B, C, K, T, S, geo, outline, GOLD, STEEL } from '../gfx/materials.js';
-import Tex from '../gfx/textures.js';
+import { instantiate } from '../gfx/assets.js';
+import { stylize, stylized } from '../gfx/stylize.js';
+import { Rig } from '../gfx/rig.js';
+import { geo } from '../gfx/materials.js';
+import '../gfx/models.characters.js';
 
-const SKIN = () => toon('#d9a977');
-const HAIR = () => toon('#241610');
+const PLACEHOLDER = new THREE.MeshBasicMaterial(); // replaced by stylize() right after instantiate
+const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
+
+// leg skeleton in the horse's rest frame (three.js axes: forward = -Z): pivot (shoulder / hip), knee, hoof, lengths, rest slants
+function leg(k, x, front, phase, pivot, knee, hoof) {
+  const l1 = Math.hypot(knee[1] - pivot[1], knee[2] - pivot[2]), l2 = Math.hypot(hoof[1] - knee[1], hoof[2] - knee[2]);
+  // rest direction angles (rotation.x that makes a hanging bone point along the rest segment): forward positive
+  const ru = Math.atan2(-(knee[2] - pivot[2]), pivot[1] - knee[1]), rl = Math.atan2(-(hoof[2] - knee[2]), knee[1] - hoof[1]);
+  return { k, front, phase, x, l1, l2, ru, rl, pf: -pivot[2], pu: pivot[1], hf: -hoof[2] };
+}
+const LEGS = [
+  leg('FL', -0.165, true, 0, [-0.165, 1.02, -0.46], [-0.165, 0.47, -0.462], [-0.165, 0, -0.455]),
+  leg('FR', 0.165, true, 0.18, [0.165, 1.02, -0.46], [0.165, 0.47, -0.462], [0.165, 0, -0.455]),
+  leg('BL', -0.175, false, Math.PI + 0.1, [-0.175, 1.02, 0.58], [-0.175, 0.47, 0.73], [-0.175, 0, 0.61]),
+  leg('BR', 0.175, false, Math.PI + 0.28, [0.175, 1.02, 0.58], [0.175, 0.47, 0.73], [0.175, 0, 0.61]),
+];
+const REIN_SEGS = 10;
+const BODY_DROP = 0.40; // crouch: the body drops this much (the legs fold through IK so the hooves stay on the ground)
+
+/**
+ * Two-bone IK in the leg's sagittal plane (f forward, u up): returns the rig rotations (upper, lower) that put the
+ * hoof on (tf, 0) when the pivot is at (0, pu). Front knees bend forward, hocks bend backward.
+ */
+function legIK(L, d, pu) {
+  const tf = L.hf - L.pf + (L.front ? 0.42 : -0.22) * d; // hooves reach forward / trail back while sliding
+  const dx = tf, dy = -pu, D = Math.min(Math.hypot(dx, dy), L.l1 + L.l2 - 0.01);
+  const cosA = clamp((L.l1 * L.l1 + D * D - L.l2 * L.l2) / (2 * L.l1 * D), -1, 1), A = Math.acos(cosA);
+  const ux = dx / Math.hypot(dx, dy), uy = dy / Math.hypot(dx, dy);
+  const s = L.front ? 1 : -1, nf = -uy * s, nu = ux * s; // perpendicular, forward for front legs, backward for hind legs
+  const kf = ux * L.l1 * cosA + nf * L.l1 * Math.sin(A), ku = uy * L.l1 * cosA + nu * L.l1 * Math.sin(A);
+  const phiU = Math.atan2(kf, -ku), phiL = Math.atan2(tf - kf, ku - dy); // absolute direction angles (of the pivot→knee and knee→hoof segments)
+  return [phiU - L.ru, phiL - L.rl - (phiU - L.ru)];
+}
+
+/** thin tube whose vertices are re-written every frame (reins from the hand to the bit) */
+function flexTube(segs = 10, rad = 6, r = 0.007) {
+  const pos = new Float32Array((segs + 1) * rad * 3), nrm = new Float32Array((segs + 1) * rad * 3), idx = [];
+  for (let i = 0; i < segs; i++) for (let j = 0; j < rad; j++) {
+    const a = i * rad + j, b = i * rad + (j + 1) % rad, c = a + rad, d = b + rad;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, stylized('#3a1414', { rim: 0.1 }));
+  m.frustumCulled = false;
+  m.userData.update = (pts) => { // pts: array of THREE.Vector3 in the parent's space (segs + 1 points)
+    const t = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3();
+    for (let i = 0; i <= segs; i++) {
+      const p = pts[i];
+      t.subVectors(pts[Math.min(i + 1, segs)], pts[Math.max(i - 1, 0)]).normalize();
+      if (Math.abs(t.y) > 0.95) up.set(0, 0, 1); else up.set(0, 1, 0);
+      n.crossVectors(t, up).normalize(); b.crossVectors(t, n).normalize();
+      for (let j = 0; j < rad; j++) {
+        const a = j / rad * Math.PI * 2;
+        tmp.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a));
+        const o = (i * rad + j) * 3;
+        nrm[o] = tmp.x; nrm[o + 1] = tmp.y; nrm[o + 2] = tmp.z;
+        pos[o] = p.x + tmp.x * r; pos[o + 1] = p.y + tmp.y * r; pos[o + 2] = p.z + tmp.z * r;
+      }
+    }
+    g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true;
+  };
+  return m;
+}
 
 export function buildHero() {
-  const g = new THREE.Group();
-  const horse = new THREE.Group(); g.add(horse);
-  const coat = toon('#ffffff', { map: Tex.rakhsh() });
-  const dark = toon('#2b1810'); const hoof = toon('#1b1411');
-  const H = { group: g, horse, legs: [], phase: 0, air: 0 };
+  const inst = instantiate('hero', { material: () => PLACEHOLDER });
+  const root = inst.root;
+  stylize(root, { outline: { thickness: 0.02 }, rim: 0.32, rimColor: '#ffe9c8', unique: true, hook: (info) => (info.name || '').startsWith('VC') && !(info.name || '').includes('metal') ? { spec: 0.06 } : null });
+  const rig = new Rig(root);
+  const node = (n) => rig.node(n);
+  const H = { group: root, rig, phase: 0, air: 0, legs: LEGS, mats: {}, bounds: new THREE.Box3() };
+  for (const n of ['root', 'body', 'neck', 'head', 'ear_L', 'ear_R', 'tail_1', 'tail_2', 'tail_3', 'hips', 'torso', 'rider_head']) H[n === 'head' ? 'head' : n] = node(n);
+  H.rhead = node('rider_head');
+  H.armL = { up: node('arm_L_upper'), fore: node('arm_L_fore'), hand: node('arm_L_fore') };
+  H.armR = { up: node('arm_R_upper'), fore: node('arm_R_fore'), hand: node('hand_R') };
+  H.mace = node('mace');
+  H.sash = [node('sash_1'), node('sash_2'), node('sash_3')];
+  H.tail = [node('tail_1'), node('tail_2'), node('tail_3')];
+  root.traverse((m) => { if (m.isMesh && !m.userData.isOutline && m.material && m.material.isMaterial) H.mats[m.name.split('.')[0]] = m.material; });
 
-  // ---- body
-  const body = ell(0.34, 0.36, 0.86, coat, 0, 1.32, 0.08); outline(body, 1.05); horse.add(body);
-  horse.add(ell(0.32, 0.37, 0.48, coat, 0, 1.32, -0.6));
-  horse.add(ell(0.34, 0.36, 0.46, coat, 0, 1.34, 0.64));
-  // ---- neck & head
-  const neck = new THREE.Group(); neck.position.set(0, 1.56, -0.72); neck.rotation.x = -0.95; horse.add(neck); H.neck = neck;
-  const neckM = ell(0.21, 0.78, 0.26, coat, 0, 0.34, 0.02); outline(neckM, 1.06); neck.add(neckM);
-  H.mane = [];
-  for (let i = 0; i < 8; i++) { const m = B(0.1, 0.17, 0.14, dark, 0, 0.1 + i * 0.1, 0.27 - i * 0.012, 0, 0, 0); neck.add(m); H.mane.push(m); }
-  const head = new THREE.Group(); head.position.set(0, 0.72, 0); head.rotation.x = 0.6; neck.add(head); H.head = head;
-  const skull = ell(0.2, 0.24, 0.34, coat, 0, 0.03, -0.1); outline(skull, 1.06); head.add(skull);
-  head.add(ell(0.15, 0.15, 0.3, coat, 0, -0.06, -0.42));
-  head.add(ell(0.12, 0.08, 0.12, dark, 0, -0.1, -0.64)); // nose
-  head.add(K(0.06, 0.2, dark, -0.11, 0.3, 0.02, -0.35, 0, 0)); head.add(K(0.06, 0.2, dark, 0.11, 0.3, 0.02, -0.35, 0, 0));
-  head.add(S(0.055, toon('#1a1410'), -0.17, 0.12, -0.2, false)); head.add(S(0.055, toon('#1a1410'), 0.17, 0.12, -0.2, false));
-  head.add(S(0.02, toon('#ffffff'), -0.18, 0.14, -0.24, false)); head.add(S(0.02, toon('#ffffff'), 0.18, 0.14, -0.24, false));
-  head.add(B(0.2, 0.24, 0.12, dark, 0, 0.26, -0.04, 0.45, 0, 0)); // forelock
-  // ---- legs
-  const mkLeg = (x, z, front, phase) => {
-    const hip = new THREE.Group(); hip.position.set(x, 1.24, z); horse.add(hip);
-    const up = mesh(geo('cap', 0.11, 0.46, 4, 10), coat, 0, -0.28, 0); outline(up, 1.09); hip.add(up);
-    const knee = new THREE.Group(); knee.position.set(0, -0.56, 0); hip.add(knee);
-    knee.add(mesh(geo('cap', 0.08, 0.4, 4, 8), coat, 0, -0.22, 0));
-    knee.add(C(0.11, 0.13, 0.13, hoof, 0, -0.48, 0.03, 0, 0, 0, 8));
-    H.legs.push({ hip, knee, front, phase });
-  };
-  mkLeg(-0.26, -0.58, true, 0); mkLeg(0.26, -0.58, true, 0.18); mkLeg(-0.27, 0.62, false, Math.PI + 0.1); mkLeg(0.27, 0.62, false, Math.PI + 0.28);
-  // ---- tail
-  const tail = new THREE.Group(); tail.position.set(0, 1.62, 1.0); tail.rotation.x = 0.55; horse.add(tail); H.tail = tail;
-  tail.add(ell(0.07, 0.3, 0.07, coat, 0, -0.2, 0)); tail.add(ell(0.1, 0.46, 0.1, dark, 0, -0.68, 0.06)); tail.add(ell(0.12, 0.5, 0.12, dark, 0, -1.18, 0.16)); tail.add(ell(0.13, 0.34, 0.13, dark, 0, -1.6, 0.28));
-  // ---- saddle & blanket
-  horse.add(B(0.66, 0.05, 0.95, toon('#ffffff', { map: Tex.border() }), 0, 1.7, 0.12, 0, 0, 0, false));
-  const saddle = ell(0.32, 0.1, 0.45, toon('#8e2b2b'), 0, 1.76, 0.12); horse.add(saddle);
-  horse.add(T(0.06, 0.015, GOLD(), -0.42, 1.42, 0.1, 0, 0, 0, false)); horse.add(T(0.06, 0.015, GOLD(), 0.42, 1.42, 0.1, 0, 0, 0, false));
-  // ---- rider
-  const rider = new THREE.Group(); rider.position.set(0, 1.8, 0.14); g.add(rider); H.rider = rider;
-  const leo = toon('#ffffff', { map: Tex.leopard() });
-  const pants = toon('#5a3a26'), boot = toon('#2a1a12'), skin = SKIN(), hair = HAIR();
-  rider.add(B(0.34, 0.2, 0.3, pants, 0, 0, 0));
-  rider.add(B(0.16, 0.56, 0.2, pants, -0.25, -0.1, 0.03, 0.12, 0, 0.3)); rider.add(B(0.16, 0.56, 0.2, pants, 0.25, -0.1, 0.03, 0.12, 0, -0.3));
-  rider.add(B(0.17, 0.22, 0.3, boot, -0.36, -0.42, -0.06)); rider.add(B(0.17, 0.22, 0.3, boot, 0.36, -0.42, -0.06));
-  const torso = new THREE.Group(); torso.position.set(0, 0.08, 0); rider.add(torso); H.torso = torso;
-  const chest = ell(0.28, 0.36, 0.22, leo, 0, 0.36, 0); outline(chest, 1.06); torso.add(chest);
-  torso.add(B(0.56, 0.08, 0.4, GOLD(), 0, 0.06, 0));
-  torso.add(B(0.1, 0.72, 0.03, toon('#c0392b'), 0.12, 0.36, -0.2, 0, 0, 0.55, false));
-  torso.add(S(0.12, leo, -0.3, 0.56, 0)); torso.add(S(0.12, leo, 0.3, 0.56, 0));
-  const mkArm = (side) => {
-    const up = new THREE.Group(); up.position.set(side * 0.31, 0.54, 0); torso.add(up);
-    up.add(mesh(geo('cap', 0.075, 0.26, 4, 8), leo, 0, -0.18, 0));
-    const fore = new THREE.Group(); fore.position.set(0, -0.37, 0); up.add(fore);
-    fore.add(mesh(geo('cap', 0.06, 0.24, 4, 8), skin, 0, -0.16, 0));
-    const hand = S(0.075, skin, 0, -0.32, 0); fore.add(hand);
-    return { up, fore, hand };
-  };
-  const armL = mkArm(-1), armR = mkArm(1); H.armL = armL; H.armR = armR;
-  const mace = new THREE.Group(); mace.position.set(0, -0.32, 0); armR.fore.add(mace); H.mace = mace;
-  mace.add(C(0.03, 0.03, 0.75, toon('#7a4a22'), 0, 0.3, 0, 0, 0, 0, 8));
-  mace.add(S(0.14, STEEL(), 0, 0.72, 0));
-  for (let i = 0; i < 4; i++) mace.add(K(0.05, 0.22, STEEL(), Math.cos(i * 1.57) * 0.13, 0.72, Math.sin(i * 1.57) * 0.13, Math.PI / 2 * (i === 1 ? 1 : i === 3 ? -1 : 0), 0, i === 0 ? 1.3 : i === 2 ? -1.3 : 0));
-  // head
-  const rhead = new THREE.Group(); rhead.position.set(0, 0.74, -0.02); torso.add(rhead); H.rhead = rhead;
-  rhead.add(S(0.15, skin));
-  rhead.add(B(0.19, 0.15, 0.1, hair, 0, -0.1, -0.1)); // beard
-  rhead.add(B(0.11, 0.03, 0.03, hair, 0, -0.03, -0.15)); // moustache
-  rhead.add(ell(0.035, 0.025, 0.02, toon('#ffffff'), -0.06, 0.03, -0.14, false)); rhead.add(ell(0.035, 0.025, 0.02, toon('#ffffff'), 0.06, 0.03, -0.14, false));
-  rhead.add(S(0.016, toon('#1a1410'), -0.06, 0.03, -0.155, false)); rhead.add(S(0.016, toon('#1a1410'), 0.06, 0.03, -0.155, false));
-  rhead.add(B(0.05, 0.02, 0.02, hair, -0.06, 0.07, -0.145, 0, 0, 0, false)); rhead.add(B(0.05, 0.02, 0.02, hair, 0.06, 0.07, -0.145, 0, 0, 0, false));
-  rhead.add(S(0.03, skin, 0, -0.01, -0.15));
-  rhead.add(B(0.2, 0.16, 0.08, hair, 0, -0.06, 0.13)); // hair at the back
-  const helm = ell(0.18, 0.17, 0.19, leo, 0, 0.16, 0); outline(helm, 1.08); rhead.add(helm); // کلاه پلنگین
-  rhead.add(C(0.19, 0.19, 0.045, GOLD(), 0, 0.07, 0, 0, 0, 0, 14));
-  rhead.add(K(0.05, 0.12, leo, -0.13, 0.3, 0, 0, 0, 0.3)); rhead.add(K(0.05, 0.12, leo, 0.13, 0.3, 0, 0, 0, -0.3)); // ears of the tiger-skin helm
-  rhead.add(K(0.045, 0.2, toon('#c0392b', { hard: true }), 0, 0.36, 0.02, 0.25, 0, 0));
-  // bow & quiver on the back
-  const bow = T(0.5, 0.02, toon('#7a4a22', { hard: true }), 0.14, 0.36, 0.24, 0, Math.PI / 2, 0.25); bow.geometry = geo('tor', 0.5, 0.02, 6, 14, Math.PI); torso.add(bow);
-  const quiver = C(0.06, 0.07, 0.6, toon('#6b2a2a', { hard: true }), -0.14, 0.38, 0.2, 0, 0, 0.35, 8); torso.add(quiver);
-  for (let i = 0; i < 4; i++) torso.add(C(0.008, 0.008, 0.5, toon('#d9c9a0'), -0.2 + i * 0.03, 0.74, 0.2 + (i - 1.5) * 0.02, 0, 0, 0.35, 4, false));
-  // sash flowing behind
-  const sash = B(0.12, 0.03, 0.85, toon('#c0392b'), 0, 0.05, 0.42, 1.25, 0, 0, false); rider.add(sash); H.sash = sash;
+  // attachment points for the reins: the bit rings (on the head bone) and the left hand
+  H.bit = [new THREE.Object3D(), new THREE.Object3D()];
+  // offsets are relative to the bone origin: head bone = poll (0, 1.94, -0.86), left fore bone = elbow (-0.255, 2.04, 0.03)
+  H.bit[0].position.set(-0.088, -0.315, -0.41); H.bit[1].position.set(0.088, -0.315, -0.41);
+  H.head.add(H.bit[0], H.bit[1]);
+  H.handL = new THREE.Object3D(); H.handL.position.set(-0.01, -0.30, -0.05); H.armL.fore.add(H.handL);
+  H.reins = [flexTube(), flexTube()];
+  for (const r of H.reins) root.add(r);
+  H.reinPts = [0, 1].map(() => Array.from({ length: REIN_SEGS + 1 }, () => new THREE.Vector3()));
 
   // aura (power-up glow)
-  const aura = mesh(geo('cyl', 0.95, 1.1, 3.4, 18, 1, true), new THREE.MeshBasicMaterial({ color: '#ffcc55', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), 0, 1.8, 0, 0, 0, 0, false);
-  g.add(aura); H.aura = aura;
-  g.traverse((o) => { if (o.isMesh && !o.userData.noOutline) { o.castShadow = true; } });
-  aura.castShadow = false;
+  H.aura = new THREE.Mesh(geo('cyl', 0.95, 1.1, 3.4, 18, 1, true), new THREE.MeshBasicMaterial({ color: '#ffcc55', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  H.aura.position.y = 1.8; H.aura.castShadow = false;
+  root.add(H.aura);
   return H;
 }
 
+/** Skins: classic | gold | simorgh — a tint over the rider's costume (unique materials per hero). */
+export function setHeroSkin(H, id) {
+  const tint = id === 'gold' ? '#ffe2a0' : id === 'simorgh' ? '#c8fff2' : '#ffffff';
+  if (H.mats.hero_rider) H.mats.hero_rider.color.set(tint);
+  if (H.mats.hero_metal) H.mats.hero_metal.color.set(id === 'gold' ? '#fff4c8' : id === 'simorgh' ? '#c8f0ff' : '#ffffff');
+  if (H.aura) H.aura.userData.skin = id;
+}
+
 /**
- * st: { speed, grounded, vy, duck(0..1), lean, inv, stumble(0..1), flying, dying(0..1), t, dt }
+ * st: { speed, grounded, vy, duck(0..1), lean, inv, stumble(0..1), aura, flying, dying(0..1), react: ''|'warn'|'rear'|'strike', reactT }
  */
 export function animateHero(H, t, dt, st) {
   H.phase += dt * (2.0 + st.speed * 0.45);
-  const ph = H.phase;
-  const d = st.duck;
-  // air amount smoothed
+  const ph = H.phase, d = st.duck || 0, R = H.rig;
   H.air += ((st.grounded ? 0 : 1) - H.air) * Math.min(1, dt * 10);
-  const air = H.air, gnd = 1 - air;
-  const flying = st.flying ? 1 : 0;
+  const air = H.air, gnd = 1 - air, flying = st.flying ? 1 : 0, inv = st.inv ? 1 : 0, sp = Math.min(st.speed, 32);
+  const rk = st.reactT > 0 ? Math.min(1, st.reactT / 0.4) : 0, stumble = st.stumble || 0;
+  R.reset();
 
-  // ---- legs
+  // ---- legs: gallop swing blended into a two-bone IK crouch (front legs reach forward, hind legs fold back)
+  const drop = BODY_DROP * d;
   for (const L of H.legs) {
     const p = ph + L.phase;
-    let hip, knee;
-    if (L.front) {
-      hip = Math.sin(p) * 0.85 * gnd; knee = -Math.max(0, -Math.cos(p)) * 1.2 * gnd;
-      hip += air * (1.05 - flying * 0.5); knee += air * (-1.6 + flying * 1.1);   // leap: front legs folded forward
-      hip += d * 0.55; knee += d * -1.9;                                          // crouch: fold under the chest
-    } else {
-      hip = Math.sin(p) * 0.9 * gnd; knee = Math.max(0, Math.cos(p)) * 1.0 * gnd;
-      hip += air * (-0.95 - flying * 0.3); knee += air * (0.35 - flying * 0.2);    // leap: hind legs extended back
-      hip += d * -0.75; knee += d * 1.7;                                           // crouch: fold under the rump
-    }
-    L.hip.rotation.x = hip; L.knee.rotation.x = knee;
+    let u, l;
+    if (L.front) { u = Math.sin(p) * 0.85 * gnd; l = -Math.max(0, -Math.cos(p)) * 1.2 * gnd; u += air * (1.05 - flying * 0.5); l += air * (-1.6 + flying * 1.1); }
+    else { u = Math.sin(p) * 0.9 * gnd; l = Math.max(0, Math.cos(p)) * 1.0 * gnd; u += air * (-0.95 - flying * 0.3); l += air * (0.35 - flying * 0.2); }
+    if (d > 0.001) { const ik = legIK(L, d, 1.02 - drop); u = lerp(u, ik[0], d); l = lerp(l, ik[1], d); }
+    R.rot('leg_' + L.k + '_upper', u); R.rot('leg_' + L.k + '_lower', l);
   }
-  // ---- body
-  H.horse.position.y = -0.46 * d + Math.abs(Math.sin(ph)) * 0.07 * gnd * (1 - d * 0.6);
-  const pitch = Math.sin(ph) * 0.04 * gnd + THREE.MathUtils.clamp(st.vy * 0.022, -0.22, 0.22) * air + 0.08 * flying;
-  H.horse.rotation.x = pitch * (1 - d * 0.5) - 0.08 * d;
-  H.tail.rotation.y = Math.sin(ph * 0.5) * 0.3; H.tail.rotation.x = 0.55 + Math.sin(ph) * 0.12 + air * -0.5 + st.speed * 0.012;
-  H.neck.rotation.x = -0.95 + 0.6 * d + Math.sin(ph) * 0.03 * gnd - air * 0.12;
-  H.neck.position.y = 1.56 - 0.06 * d;
-  H.head.rotation.x = 0.6 - 0.25 * d;
-  H.mane.forEach((m, i) => { m.rotation.x = Math.sin(ph * 2 + i) * 0.15; });
+  // ---- body, neck, head
+  const bob = Math.abs(Math.sin(ph)) * 0.07 * gnd * (1 - d * 0.6);
+  R.move('body', 0, -drop + bob, 0);
+  const pitch = Math.sin(ph) * 0.04 * gnd + clamp(st.vy * 0.022, -0.22, 0.22) * air + 0.08 * flying;
+  R.rot('body', pitch * (1 - d * 0.5) + 0.06 * d);
+  R.rot('neck', Math.sin(ph) * 0.03 * gnd - air * 0.12 - 0.30 * d - 0.12 * rk * (st.react === 'warn' ? 1 : 0), 0, 0);
+  R.rot('head', 0.10 * air - 0.06 * flying + 0.30 * d + Math.sin(t * 2.1) * 0.025 + 0.04 * Math.sin(ph) * gnd, 0, 0);
+  if (st.react === 'warn' && rk > 0) R.add('head', 0, 0, Math.sin(t * 30) * 0.28 * rk);
+  const flick = Math.pow(Math.max(0, Math.sin(t * 1.3 + 1)), 24) * 0.35;
+  R.rot('ear_L', -flick, 0, Math.sin(t * 2.3) * 0.06); R.rot('ear_R', -flick * 0.4, 0, Math.sin(t * 2.7 + 1) * 0.06);
+  // ---- tail: lifted by speed, swings and flutters
+  const lift = -0.10 - sp * 0.012 - air * 0.25 - d * 0.15;
+  R.rot('tail_1', lift + Math.sin(ph) * 0.08, 0, Math.sin(ph * 0.5) * 0.22);
+  R.rot('tail_2', Math.sin(ph * 0.5 - 0.6) * 0.10, 0, Math.sin(ph * 0.5 - 0.9) * 0.18);
+  R.rot('tail_3', Math.sin(ph * 0.5 - 1.2) * 0.12, 0, Math.sin(ph * 0.5 - 1.5) * 0.16);
 
-  // ---- rider
-  const inv = st.inv ? 1 : 0;
-  H.rider.position.y = 1.8 - 0.42 * d - 0.05 * air;
-  H.rider.position.z = 0.14 + 0.1 * d;
-  H.torso.rotation.x = -0.95 * d + Math.sin(ph) * 0.04 * gnd - 0.1 * air;
-  H.torso.rotation.z = -st.lean * 0.08;
-  // arms: forward holding reins; spread in flight; raised mace when invincible
+  // ---- rider (hips follow the body): slides forward onto the neck when ducking
+  R.move('hips', 0, -0.02 * d - 0.05 * air, -0.14 * d);
+  R.rot('hips', -0.15 * d);
+  R.rot('torso', -0.95 * d + Math.sin(ph) * 0.04 * gnd - 0.10 * air + 0.05 * flying, 0, -st.lean * 0.08);
+  R.rot('rider_head', 0.75 * d + 0.1 * air - 0.08 * flying + Math.sin(t * 1.7) * 0.03);
+  if (stumble > 0) R.add('rider_head', 0, 0, stumble * Math.sin(t * 40) * 0.2);
+  // arms: forward holding the reins; spread in flight; mace raised when invincible
   const spread = flying * 0.7;
-  H.armL.up.rotation.x = -0.95 - 0.75 * d - 0.3 * spread; H.armL.fore.rotation.x = -0.65 - 0.4 * d;
-  H.armL.up.rotation.z = 0.15 + spread;
-  H.armR.up.rotation.x = THREE.MathUtils.lerp(-0.9 - 0.5 * d - 0.3 * spread, -2.6, inv); H.armR.fore.rotation.x = -0.6 - 0.3 * d;
-  H.armR.up.rotation.z = -0.15 - spread;
-  H.mace.rotation.x = THREE.MathUtils.lerp(0.6 + 0.3 * d, -0.4, inv);
-  H.rhead.rotation.x = 0.75 * d + 0.1 * air;
-  H.rhead.rotation.z = st.stumble * Math.sin(t * 40) * 0.2;
-  H.sash.rotation.x = 1.25 + Math.sin(t * 9) * 0.15 - Math.min(st.speed, 32) * 0.01 + air * 0.3;
+  R.rot('arm_L_upper', 0.30 + 0.3 * d - 0.3 * spread + Math.sin(ph) * 0.03 * gnd, 0, 0.10 + spread);
+  R.rot('arm_L_fore', 0.55 - 0.1 * d);
+  let au = lerp(0.22 + 0.3 * d - 0.3 * spread, 2.75, inv), af = lerp(0.45 - 0.1 * d, 0.15, inv), am = lerp(-0.35 - 0.2 * d, -0.6, inv);
+  if (st.react === 'strike' && rk > 0) { au = lerp(au, 2.9, rk); am = lerp(am, -0.9, rk); }
+  R.rot('arm_R_upper', au, 0, -(0.12 + spread) * (1 - inv));
+  R.rot('arm_R_fore', af);
+  R.rot('mace', am);
+  // sash: streams back with speed, flutters
+  const wind = Math.min(1, sp / 22);
+  R.rot('sash_1', 0.16 - sp * 0.013 - air * 0.2 + Math.sin(t * 9) * (0.06 + 0.10 * wind), 0, Math.sin(t * 6.3) * 0.10 * wind);
+  R.rot('sash_2', Math.sin(t * 11 - 1) * (0.08 + 0.14 * wind) - 0.06 * wind, 0, Math.sin(t * 8 - 1.4) * 0.12 * wind);
+  R.rot('sash_3', Math.sin(t * 13 - 2) * (0.1 + 0.2 * wind) - 0.08 * wind, 0, Math.sin(t * 10 - 2.8) * 0.16 * wind);
 
-  // ---- Rakhsh reactions: warning snort (head shake), rear (both rise), strike (mace swing)
-  const rk = st.reactT > 0 ? Math.min(1, st.reactT / 0.4) : 0;
-  H.head.rotation.z = st.react === 'warn' && rk > 0 ? Math.sin(t * 30) * 0.28 * rk : 0;
-  if (st.react === 'warn' && rk > 0) H.neck.rotation.x -= 0.2 * rk;
-  if (st.react === 'strike' && rk > 0) { H.armR.up.rotation.x = THREE.MathUtils.lerp(H.armR.up.rotation.x, -2.8, rk); H.mace.rotation.x = -0.5 * rk; }
+  // ---- reins: left hand to both bit rings, with a little slack (preallocated scratch, no per-frame objects)
+  H.group.updateMatrixWorld(true);
+  _inv.copy(H.group.matrixWorld).invert();
+  H.handL.getWorldPosition(_a).applyMatrix4(_inv);
+  for (let i = 0; i < 2; i++) {
+    const pts = H.reinPts[i];
+    H.bit[i].getWorldPosition(_b).applyMatrix4(_inv);
+    for (let s = 0; s <= REIN_SEGS; s++) {
+      const k = s / REIN_SEGS;
+      pts[s].lerpVectors(_a, _b, k);
+      pts[s].y -= (0.10 + 0.04 * air) * Math.sin(Math.PI * k);   // slack: the rein hangs in a curve   // slack hangs down
+      pts[s].x += (i === 0 ? -1 : 1) * 0.02 * Math.sin(Math.PI * k); // second rein crosses under the neck
+    }
+    H.reins[i].userData.update(pts);
+  }
 
   const g = H.group;
-  g.rotation.z = -st.lean * 0.07 + st.stumble * Math.sin(t * 45) * 0.1;
+  g.rotation.z = -st.lean * 0.07 + stumble * Math.sin(t * 45) * 0.1;
   g.rotation.y = -st.lean * 0.12;
   g.rotation.x = st.react === 'rear' && rk > 0 ? -0.32 * rk : 0;
   if (st.dying > 0) { g.rotation.z = -1.3 * st.dying; g.rotation.x = 0.35 * st.dying; }
@@ -173,6 +204,8 @@ export function animateHero(H, t, dt, st) {
   if (st.aura > 0.01) H.aura.material.color.set(st.flying ? '#8fe3ff' : '#ffcc55');
 }
 
-/** collision extents (world units) */
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _inv = new THREE.Matrix4();
+
+/** collision extents (world units) — the model matches: rider head top ≈ 2.87 m standing, ≈ 1.9 m crouched */
 export const HERO_TOP_STAND = 2.9;
 export const HERO_TOP_DUCK = 1.9;
