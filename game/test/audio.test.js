@@ -1,0 +1,236 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+// Pure-logic modules of the generative audio engine (no Web Audio needed) + the engine class contract in node.
+import { createRng, hashSeed, randomSeed, clamp } from '../src/core/audio/rng.js';
+import { MAQAMS, degCents, degHz, noteLabel, findMaqam } from '../src/core/audio/maqam.js';
+import { METERS, METER_IDS, DRUM_PATTERNS, parsePattern, figuresFor, arpFigures, barDur, secPer16, beatStarts, BASS_LOOPS, CHORD_TYPES, addFill } from '../src/core/audio/rhythm.js';
+import { Melody } from '../src/core/audio/phrase.js';
+import { MUSIC_STYLES, STYLE_IDS, normalizeStyle, makeSuite, zonePlan, ZONE_MOODS, MENU_MOOD, bossPlan } from '../src/core/audio/suites.js';
+import { MusicLayer, padChord, sectionOf } from '../src/core/audio/sequencer.js';
+import { makeImpulse } from '../src/core/audio/reverb.js';
+import { AudioEngine } from '../src/core/audio.js';
+import { DEFAULT_SAVE, SAVE_VERSION } from '../src/core/storage.js';
+
+test('seeded rng: a seed reproduces its stream, forks are independent', () => {
+  const a = createRng(42), b = createRng(42), c = createRng(43);
+  const sa = [a(), a(), a()], sb = [b(), b(), b()], sc = [c(), c(), c()];
+  assert.deepEqual(sa, sb);
+  assert.notDeepEqual(sa, sc);
+  assert.ok(sa.every((x) => x >= 0 && x < 1));
+  const f1 = createRng(7).fork('melody'), f2 = createRng(7).fork('drums');
+  assert.notEqual(f1(), f2());
+  assert.equal(hashSeed('x', 1), hashSeed('x', 1));
+  assert.notEqual(hashSeed('x', 1), hashSeed('x', 2));
+  const r = createRng(5); let w = 0; for (let i = 0; i < 4000; i++) w += r.weighted([1, 3]);
+  assert.ok(w / 4000 > 0.65 && w / 4000 < 0.85, 'weighted picks follow the weights (mean index 0.75)');
+  assert.ok(randomSeed() >= 0 && randomSeed() <= 0xffffffff);
+  assert.equal(clamp(5, 0, 1), 1);
+});
+
+test('maqam degrees wrap over the octave and keep the quarter-tone steps', () => {
+  for (const m of MAQAMS) {
+    assert.equal(m.cents.length, 7, m.id);
+    assert.equal(m.cents[0], 0, m.id);
+    assert.equal(degCents(m, 7), 1200, `${m.id}: degree 7 is the octave`);
+    assert.equal(degCents(m, 14), 2400);
+    assert.equal(degCents(m, -1), m.cents[6] - 1200, 'negative degrees wrap down');
+    assert.ok(Math.abs(degHz(m, 220, 7) / 220 - 2) < 1e-9, 'octave doubles the frequency');
+    assert.ok(m.cents.every((c, i) => i === 0 || c > m.cents[i - 1]), `${m.id} ascends`);
+  }
+  assert.equal(findMaqam('shur').cents[1], 150, 'Shur: half-flat (koron) second');
+  assert.equal(findMaqam('segah').cents[4], 700, 'Segah: half-flat tonic and a true fifth');
+  assert.equal(findMaqam('chahargah').cents[2], 400, 'Chahargah: Hijaz tetrachord (Eb, F#)');
+  assert.equal(findMaqam('isfahan').cents[6], 1100, 'Esfahan: leading seventh');
+  assert.equal(findMaqam('nope').id, 'shur', 'unknown id falls back to Shur');
+  assert.equal(noteLabel(findMaqam('mahur'), 261.63, 7), 'C5');
+  assert.match(noteLabel(findMaqam('shur'), 293.66, 1), /^(Eb4\+50|E4-50)$/, 'Shur second = E half-flat');
+});
+
+test('rhythm cycles: patterns fit their meters, figures fill their pulses', () => {
+  for (const id of METER_IDS) {
+    const m = METERS[id];
+    assert.equal(m.beats.reduce((a, b) => a + b, 0), m.units, `${id} pulses sum to the bar`);
+    const starts = beatStarts(m);
+    assert.equal(starts[0], 0);
+    assert.equal(barDur(m, 60), m.units * secPer16(m, 60));
+    for (const kind in DRUM_PATTERNS) {
+      const pats = DRUM_PATTERNS[kind][id];
+      assert.ok(pats && pats.length, `${kind} has ${id}`);
+      for (const str of pats) { const ev = parsePattern(str, m); assert.equal(str.length, m.units); assert.ok(ev.length > 0); }
+    }
+  }
+  assert.throws(() => parsePattern('D.T', METERS['6/8']));
+  // every tombak pattern starts with a heavy stroke on the downbeat
+  for (const id of METER_IDS) for (const str of DRUM_PATTERNS.tombak[id]) assert.equal(str[0], 'D', `${id} downbeat`);
+  const r = createRng(3);
+  for (const id of ['6/8', '7/8', '4/4', '2/4', '10/8', '3/4', '5/8']) {
+    const m = METERS[id];
+    for (let k = 0; k < 40; k++) {
+      const figs = figuresFor(r, m, 0, m.units, 0.5, 0.5);
+      assert.equal(figs.reduce((a, b) => a + b, 0), m.units, `${id} figures fill the bar`);
+      const half = figuresFor(r, m, 0, m.units / 2, 0.9, 0.2);
+      assert.equal(half.reduce((a, b) => a + b, 0), m.units / 2);
+      const arp = arpFigures(r, m.beats[0], 0.8);
+      assert.equal(arp.reduce((a, b) => a + b, 0), m.beats[0]);
+    }
+  }
+  assert.equal(addFill(r, [], METERS['6/8'], 0).length, 0);
+  assert.ok(addFill(r, [], METERS['6/8'], 1).length > 0);
+  for (const l of BASS_LOOPS) assert.equal(l.length, 4);
+  for (const c of CHORD_TYPES) assert.equal(c[0], 0);
+});
+
+test('styles and settings: three music styles, random by default, save schema unchanged', () => {
+  assert.deepEqual(STYLE_IDS, ['random', 'epic', 'calm']);
+  assert.deepEqual(MUSIC_STYLES.map((s) => s.id), STYLE_IDS);
+  assert.equal(MUSIC_STYLES[0].label, 'تصادفی — هر سفر یک سوئیت تازه');
+  assert.equal(MUSIC_STYLES[1].label, 'حماسی');
+  assert.equal(MUSIC_STYLES[2].label, 'آرام');
+  assert.equal(normalizeStyle('epic'), 'epic');
+  assert.equal(normalizeStyle('whatever'), 'random');
+  assert.equal(SAVE_VERSION, 4);
+  assert.equal(DEFAULT_SAVE().settings.musicStyle, 'random');
+  assert.equal(DEFAULT_SAVE().settings.music, 0.6);
+  assert.equal(DEFAULT_SAVE().settings.sfx, 0.9);
+  assert.equal(ZONE_MOODS.length, 7);
+  assert.deepEqual(ZONE_MOODS.map((z) => z.id), ['lion', 'desert', 'dragon', 'witch', 'olad', 'arjang', 'div']);
+  assert.equal(MENU_MOOD.id, 'menu');
+  assert.ok(MENU_MOOD.energy < 0.5 && MENU_MOOD.drums[0].level < 0.3, 'the menu is calm');
+});
+
+test('suites: reproducible from a seed, every zone gets a valid plan in its tempo range', () => {
+  const rngA = createRng(99), rngB = createRng(99);
+  for (const style of STYLE_IDS) {
+    const sa = makeSuite(rngA, style, 0), sb = makeSuite(rngB, style, 0);
+    assert.deepEqual(sa, sb, `suite reproducible (${style})`);
+    assert.equal(sa.style, style);
+    assert.ok(MAQAMS.includes(sa.maqam));
+    for (let z = -1; z < 7; z++) {
+      const plan = zonePlan(sa, z, createRng(1));
+      const mood = z < 0 ? MENU_MOOD : ZONE_MOODS[z];
+      assert.ok(METER_IDS.includes(plan.meter), `zone ${z} meter`);
+      assert.ok(mood.meters.includes(plan.meter));
+      assert.ok(plan.bpm >= mood.bpm[0] * 0.9 && plan.bpm <= mood.bpm[1] * 1.2, `zone ${z} bpm ${plan.bpm}`);
+      assert.ok(mood.lead.includes(plan.lead), `zone ${z} lead`);
+      assert.ok(plan.energy >= 0 && plan.energy <= 1);
+      assert.ok(plan.levels.lead > 0 && plan.levels.accomp > 0);
+    }
+    const bp = bossPlan(sa);
+    assert.ok(bp.tempo > 1 && bp.drums.length === 2 && bp.braam > 0);
+  }
+  const stylesSeen = new Set([makeSuite(createRng(1), 'random', 0).maqam.id, makeSuite(createRng(2), 'random', 0).maqam.id, makeSuite(createRng(3), 'random', 0).maqam.id, makeSuite(createRng(4), 'random', 0).maqam.id]);
+  assert.ok(stylesSeen.size >= 2, 'different seeds pick different maqams');
+});
+
+test('phrase grammar: notes stay in range, every phrase closes on the centre', () => {
+  for (const m of MAQAMS) {
+    for (const zone of [ZONE_MOODS[0], ZONE_MOODS[1], ZONE_MOODS[5], MENU_MOOD]) {
+      const rng = createRng(hashSeed(m.id, zone.id));
+      const mel = new Melody(rng, m, { ist: zone.ist, rangeLow: zone.rangeLow, rangeHigh: zone.rangeHigh, density: zone.density, energy: zone.energy, lilt: zone.lilt, orn: zone.orn, rest: zone.rest });
+      const meter = METERS['6/8'], sec16 = secPer16(meter, 80);
+      const ist = m.ist + zone.ist, lo = ist - zone.rangeLow, hi = ist + zone.rangeHigh;
+      let phrases = 0, lastDeg = null;
+      for (let bar = 0; bar < 60; bar++) {
+        const notes = mel.bar(meter, sec16, {});
+        for (const n of notes) {
+          assert.ok(n.deg >= lo - 1 && n.deg <= hi + 1, `${m.id} ${zone.id} degree ${n.deg} in [${lo},${hi}]`);
+          assert.ok(n.u >= 0 && n.u < meter.units && n.d >= 1 && n.u + n.d <= meter.units, 'note inside the bar');
+          assert.ok(n.vel > 0.2 && n.vel <= 1, 'velocity range');
+        }
+        if (mel.cellIdx >= mel.plan.length) { // the phrase is complete: its last sounding note must be the centre
+          phrases++;
+          assert.equal(notes[notes.length - 1].deg, ist, `${m.id} ${zone.id}: the phrase closes on the centre (${ist}), got ${notes[notes.length - 1].deg}`);
+        }
+        if (notes.length) lastDeg = notes[notes.length - 1].deg;
+      }
+      assert.ok(phrases >= 10, `several phrases generated (${phrases})`);
+      assert.ok(mel.log.length > 80, 'notes generated');
+      const ornaments = new Set(mel.log.map((n) => n.orn));
+      assert.ok(ornaments.has('trill') || ornaments.has('trillS') || ornaments.has('tahrir') || ornaments.has('slide') || ornaments.has('vib'), 'ornaments occur');
+    }
+  }
+});
+
+test('sequencer: events are ordered inside their bars, deterministic, boss part on demand', () => {
+  const suite = makeSuite(createRng(2024), 'random', 3);
+  for (const z of [0, 1, 2, 3, 4, 5, 6]) {
+    const plan = zonePlan(suite, z, createRng(11));
+    const L = new MusicLayer(plan, suite, createRng(5), { t0: 1 });
+    const meter = L.meter, barLen = barDur(meter, plan.bpm);
+    let t = 1, evs = [];
+    for (let k = 0; k < 120; k++) { t += 0.25; evs.push(...L.advance(t)); }
+    assert.ok(evs.length > 60, `zone ${z}: events emitted (${evs.length})`);
+    for (let i = 1; i < evs.length; i++) assert.ok(evs[i].t >= evs[i - 1].t - 1e-9, 'sorted by time');
+    for (const ev of evs) { assert.ok(ev.t >= 0.99 && ev.t <= t + 1e-9, `within the scheduled window (${ev.t}, ${ev.inst})`); assert.ok(ev.inst && ev.bus); }
+    for (const bus of ['lead', 'accomp', 'drums']) assert.ok(evs.some((e) => e.bus === bus), `zone ${z} has ${bus} events`);
+    assert.ok(!evs.some((e) => e.boss), 'no boss events before setBoss');
+    // lead notes of bar n fall inside bar n
+    const lead = evs.filter((e) => e.bus === 'lead');
+    for (const ev of lead) { const k = Math.floor((ev.t - 1) / barLen + 1e-6); assert.ok(ev.t >= 1 + k * barLen - 0.02 && ev.t < 1 + (k + 1) * barLen, `lead note at ${ev.t} inside bar ${k}`); }
+    // drums: a heavy stroke at the start of every bar
+    const drums = evs.filter((e) => e.bus === 'drums' && (e.opts.stroke === 'dom' || e.opts.stroke === 'timpani'));
+    for (let b = 0; 1 + b * barLen < t - 0.02; b++) assert.ok(drums.some((e) => Math.abs(e.t - (1 + b * barLen)) < 0.02), `heavy stroke on bar ${b}`);
+    // determinism: the same seed replays the same lead
+    const L2 = new MusicLayer(zonePlan(suite, z, createRng(11)), suite, createRng(5), { t0: 1 });
+    const lead2 = []; let t2 = 1; for (let k = 0; k < 20; k++) { t2 += 0.25; lead2.push(...L2.advance(t2).filter((e) => e.bus === 'lead')); }
+    assert.deepEqual(lead2.map((e) => [e.t.toFixed(4), e.hz.toFixed(2)]), lead.slice(0, lead2.length).map((e) => [e.t.toFixed(4), e.hz.toFixed(2)]));
+  }
+  // boss part and tempo change at the bar boundary
+  const plan = zonePlan(suite, 4, createRng(11)); const L = new MusicLayer(plan, suite, createRng(5), { t0: 0 });
+  L.advance(1); L.setBoss(1); L.setBpm(plan.bpm * 1.08);
+  const evs = []; let t = 1; for (let k = 0; k < 40; k++) { t += 0.25; evs.push(...L.advance(t)); }
+  assert.ok(evs.some((e) => e.boss && e.inst === 'davul'), 'boss drums');
+  assert.ok(evs.some((e) => e.boss && e.inst === 'braam'), 'boss braam');
+  assert.ok(evs.some((e) => e.boss && e.inst === 'horn'), 'boss horn stabs');
+  assert.ok(Math.abs(L.sec16 - secPer16(L.meter, Math.round(plan.bpm * 1.08))) < 1e-9 || L.bpm === plan.bpm * 1.08, 'tempo applied');
+  const before = L.barDur; L.setBoss(0); L.setBpm(plan.bpm);
+  L.advance(t + barDur(L.meter, plan.bpm) * 3);
+  assert.ok(Math.abs(L.barDur - barDur(L.meter, plan.bpm)) < 1e-9, 'tempo back at the next bar');
+  // rebase drops pending events and continues with a fresh bar
+  const pending = L.pending.length; L.rebase(1000); assert.equal(L.pending.length, 0); assert.ok(pending >= 0);
+  const next = L.advance(1000.5); assert.ok(next.length > 0 && next[0].t >= 1000);
+  // pads use only consonant degrees
+  for (const m of MAQAMS) for (let b = 0; b < 7; b++) { const pc = padChord(m, b); assert.equal(pc[0], b, 'the pad is built on the bass degree'); for (const d of pc.slice(1)) { const c = ((degCents(m, d) % 1200) + 1200) % 1200; assert.ok([0, 300, 400, 500, 700, 900].some((p) => Math.abs(c - p) <= 25), `${m.id} pad degree ${d} consonant (${c})`); } }
+  assert.deepEqual(padChord(findMaqam('segah'), 0), [0, 4, 7], 'Segah pads are open fifths (its other degrees are quarter tones)');
+  assert.equal(sectionOf(0), 0); assert.equal(sectionOf(8), 1); assert.equal(sectionOf(16), 2); assert.equal(sectionOf(24), 3); assert.equal(sectionOf(32), 0);
+});
+
+test('non-repetitiveness: different seeds make different melodies, a long render never loops a phrase verbatim', () => {
+  const suite = makeSuite(createRng(31), 'random', 0);
+  const leadOf = (seed) => { const L = new MusicLayer(zonePlan(suite, 0, createRng(seed)), suite, createRng(seed), { t0: 0 }); const out = []; let t = 0; for (let k = 0; k < 120; k++) { t += 0.25; out.push(...L.advance(t).filter((e) => e.bus === 'lead').map((e) => Math.round(e.hz * 10))); } return out; };
+  const a = leadOf(1), b = leadOf(2), c = leadOf(1);
+  assert.deepEqual(a, c, 'same seed → same melody');
+  const grams = (arr, n = 5) => { const s = new Set(); for (let i = 0; i + n <= arr.length; i++) s.add(arr.slice(i, i + n).join(',')); return s; };
+  const ga = grams(a), gb = grams(b);
+  let shared = 0; for (const g of ga) if (gb.has(g)) shared++;
+  assert.ok(shared / ga.size < 0.1, `5-note overlap between seeds ${(shared / ga.size).toFixed(3)}`);
+  // within one long render, exact 12-note sequences (≈ a bar) rarely repeat: variety over time
+  const L = new MusicLayer(zonePlan(suite, 3, createRng(7)), suite, createRng(7), { t0: 0 }); const out = []; let t = 0;
+  for (let k = 0; k < 400; k++) { t += 0.25; out.push(...L.advance(t).filter((e) => e.bus === 'lead').map((e) => Math.round(e.hz * 10))); }
+  const g12 = grams(out, 12); const unique = g12.size; const total = Math.max(1, out.length - 11);
+  assert.ok(unique / total > 0.6, `bars do not repeat verbatim (${(unique / total).toFixed(2)} distinct)`);
+});
+
+test('reverb impulse: unit energy, decays, stereo', () => {
+  const { left, right, sampleRate } = makeImpulse({ seconds: 2.8, decay: 2.6, sampleRate: 44100 });
+  assert.equal(left.length, Math.floor(2.8 * 44100));
+  const energy = (d) => { let e = 0; for (let i = 0; i < d.length; i++) e += d[i] * d[i]; return e; };
+  assert.ok(Math.abs(energy(left) - 1) < 1e-3 && Math.abs(energy(right) - 1) < 1e-3, 'Σ h² = 1 per channel');
+  const e1 = energy(left.subarray(0, 4410)), e2 = energy(left.subarray(left.length - 4410));
+  assert.ok(e1 > e2 * 100, 'energy decays');
+  assert.notDeepEqual(Array.from(left.subarray(900, 950)), Array.from(right.subarray(900, 950)), 'decorrelated channels');
+  assert.ok(left.subarray(0, 790).every((x) => x === 0), 'pre-delay');
+});
+
+test('AudioEngine in node (no Web Audio): API contract, styles, safe before ensure()', () => {
+  assert.deepEqual(AudioEngine.MUSIC_STYLES.map((s) => s.id), STYLE_IDS);
+  const e = new AudioEngine({ music: 0.5, sfx: 0.8, musicStyle: 'calm' });
+  for (const fn of ['ensure', 'resume', 'suspend', 'play', 'ui', 'startMusic', 'stopMusic', 'setMuted', 'setVolumes', 'setZone', 'setBoss', 'setScene', 'setMusicStyle']) assert.equal(typeof e[fn], 'function', fn);
+  assert.equal(typeof Object.getOwnPropertyDescriptor(AudioEngine.prototype, 'intensity').set, 'function');
+  assert.equal(e.ctx, null); assert.equal(e.playing, false); assert.equal(e.muted, false); assert.equal(e.intensity, 0);
+  assert.equal(e.style, 'calm'); assert.deepEqual(e.MUSIC_STYLES, MUSIC_STYLES);
+  assert.doesNotThrow(() => { e.play('coin'); e.ui('click'); e.startMusic(); e.stopMusic(); e.setZone(3); e.setBoss(true); e.setScene('run'); e.intensity = 0.7; e.setVolumes(0.2, 0.1); e.setMuted(true); e.resume(); e.suspend(); });
+  assert.equal(e.zone, 3); assert.equal(e.boss, true); assert.equal(e.scene, 'run'); assert.equal(e.intensity, 0.7); assert.equal(e.muted, true);
+  assert.equal(e.startMusic(), undefined);
+  e.setScene('bogus'); assert.equal(e.scene, 'run');
+});
