@@ -15,8 +15,8 @@ const FADE = { zone: 1.8, scene: 2.2, in: 0.8, stop: 0.6 }; // crossfades (≥ 1
 const BUS_SEND = { lead: 0.28, accomp: 0.22, pad: 0.45, drone: 0.08, bass: 0.05, brass: 0.45, celesta: 0.4, harp: 0.35, drums: 0.12, boss: 0.3 }; // reverb send per bus
 const DRUM_TRIM = { tombak: 1, def: 0.75, davul: 1 };
 // stereo placement: one panner per (layer × bus) — per-voice panners cost more than the oscillators
-const BUS_PAN = { lead: -0.08, accomp: 0.28, pad: 0, drone: 0, bass: 0, brass: 0.15, celesta: -0.45, harp: 0.4, drums: 0, boss: 0 };
-const LEAD_PAN = { ney: -0.08, santur: 0.15, tar: -0.2, strings: 0, horn: 0.15, celesta: -0.3 };
+const BUS_PAN = { lead: -0.08, accomp: 0.22, pad: 0, drone: 0, bass: 0, brass: 0.1, celesta: -0.3, harp: 0.35, drums: 0, boss: 0 };
+const LEAD_PAN = { ney: -0.1, santur: -0.12, tar: -0.22, strings: 0, horn: 0.12, celesta: -0.3 };
 // Loudness trim per scene (zone −1 = menu) so every khan sits at the same loudness, then the global gain. Peaks: the
 // DynamicsCompressor is a gentle limiter (Chromium adds ≈ +1 dB makeup at these settings); a soft-clip shaper after it
 // keeps the true peak below −1 dBTP for any input.
@@ -124,7 +124,7 @@ export class AudioEngine {
     if (scene !== 'menu' && scene !== 'run') return;
     const changed = scene !== this.scene;
     this.scene = scene;
-    if (opts.seed != null) { this.seed = opts.seed >>> 0; this.rng = createRng(hashSeed(this.seed, 'engine')); this.suite = null; }
+    if (opts.seed != null && (opts.seed >>> 0) !== this.seed) { this.seed = opts.seed >>> 0; this.rng = createRng(hashSeed(this.seed, 'engine')); this.suite = null; } // a new seed = a new suite
     if (opts.zone != null) this.zone = clamp(Math.round(opts.zone), 0, 6);
     this.style = normalizeStyle(this.settings.musicStyle);
     if (scene === 'menu') this.boss = false;
@@ -208,9 +208,11 @@ export class AudioEngine {
     return this.offlineNow;
   }
   _tick() {
-    if (!this.ctx || !this.playing || this.offline || this._userPaused) return;
+    if (!this.ctx || this.offline || this._userPaused) return;
     if (this.ctx.state !== 'running') return;
+    if (!this.playing && !this.layers.length) return;
     this._scheduleUntil(this.now() + LOOKAHEAD);
+    if (!this.playing && !this.layers.length && this.timer) { clearInterval(this.timer); this.timer = null; } // stopMusic: the timer ends with the last fade
   }
   _scheduleUntil(until) {
     const now = this.now();
@@ -249,6 +251,7 @@ export class AudioEngine {
   }
   _dispose(L) {
     if (L.disposed) return; L.disposed = true;
+    if (this.offline) return; // an OfflineAudioContext renders after everything is scheduled: disconnecting here would erase the layer's past
     try { L.gain.disconnect(); } catch (e) { /* noop */ }
     for (const b in L.buses) { try { L.buses[b].n.disconnect(); L.buses[b].s.disconnect(); } catch (e) { /* noop */ } }
     try { L.bossGain.disconnect(); } catch (e) { /* noop */ }

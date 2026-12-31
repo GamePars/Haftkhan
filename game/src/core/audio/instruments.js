@@ -29,8 +29,9 @@ export function createKit(ctx, opts = {}) {
   // ---- helpers
   const gain = (v = 1) => { const g = ctx.createGain(); g.gain.value = v; return g; };
   const filter = (type, f, q = 1, db = 0) => { const x = ctx.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; x.gain.value = db; return x; };
-  const osc = (wave, f, t, tEnd, detune = 0) => { const o = ctx.createOscillator(); o.setPeriodicWave(wave); o.frequency.value = f; if (detune) o.detune.value = detune; o.start(t); o.stop(tEnd); return o; };
-  const sine = (f, t, tEnd) => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.start(t); o.stop(tEnd); return o; };
+  const NYQ = SR * 0.45; // keep oscillators inside the nominal range (half the sample rate) at any rate
+  const osc = (wave, f, t, tEnd, detune = 0) => { const o = ctx.createOscillator(); o.setPeriodicWave(wave); o.frequency.value = Math.min(f, NYQ); if (detune) o.detune.value = detune; o.start(t); o.stop(tEnd); return o; };
+  const sine = (f, t, tEnd) => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = Math.min(f, NYQ); o.start(t); o.stop(tEnd); return o; };
   const noise = (t, tEnd) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(t, rnd() * 1.2); s.stop(tEnd); return s; };
   const chain = (...nodes) => { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); return nodes[nodes.length - 1]; };
   const finish = (src, nodes) => { voices++; src.onended = () => { for (const n of nodes) { try { n.disconnect(); } catch (e) { /* already gone */ } } }; };
