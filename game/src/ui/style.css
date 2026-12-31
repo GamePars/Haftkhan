@@ -742,7 +742,8 @@ body.low-flash .ui .pips i.open, body.low-flash .ui .map-tile.open .medal::after
   .ui .skin-dot { width: 36px; height: 36px; }
   .ui .page-head, .ui .meta-body { width: 100%; max-width: 720px; margin-inline: auto; }
   .ui .meta-body { padding: 20px 20px calc(32px + env(safe-area-inset-bottom)); }
-  .ui .meta-body .list-stack.two, .ui .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: start; }
+  .ui .meta-body .list-stack.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: start; }
+  .ui .settings-grid { max-width: 560px; }
   .ui .sheet { max-width: 600px; border-radius: var(--r-lg); margin: 0 auto auto; border-bottom: 1px solid var(--line); padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
   .ui .mode-card { min-height: 200px; }
   .ui .dialog { width: min(100%, 480px); padding: 24px 22px 18px; }
