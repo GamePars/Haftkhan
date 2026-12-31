@@ -3,12 +3,16 @@
   const G = game, U = UI; const shots = []; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // finish finite CSS animations (entrance states) so a capture never depends on the software renderer's frame rate
   const settle = () => document.getAnimations().forEach((a) => { try { a.finish(); } catch (e) { /* infinite animations cannot finish */ } });
-  const snap = async (name) => { G.renderer.render(G.scene, G.camera); settle(); await wait(120); await window.__snap(name); shots.push(name); };
+  // the game loop keeps rendering in software GL (seconds per frame on a loaded box): keep a handle and silence it,
+  // rendering on demand only for the shots where the live scene is visible behind the UI
+  const renderScene = G.renderer.render.bind(G.renderer); G.renderer.render = () => {};
+  const SCENE = new Set(['00-splash', '01-daily', '02-home-fresh', '03-profile', '04-mode', '05-home-progress', '08-blessing', '09-blessing-midrun', '22-home-xl', '23-toast']);
+  const snap = async (name) => { if (SCENE.has(name)) renderScene(G.scene, G.camera); settle(); await wait(120); await window.__snap(name); shots.push(name); };
   const hide = (id) => document.getElementById(id).classList.add('hidden');
   const step = (sec) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { G.t += 1 / 60; G.update(1 / 60); } };
   localStorage.removeItem('hk_save'); G.store.load(); U.refreshMeta();
   // splash (re-shown on purpose so it can be captured after the harness wait)
-  U.el['boot-splash'].classList.remove('hidden', 'out'); await snap('00-splash'); U._booted = false; U.bootDone(); await wait(400);
+  U.el['boot-splash'].classList.remove('hidden', 'out'); renderScene(G.scene, G.camera); await snap('00-splash'); U._booted = false; U.bootDone(); await wait(400);
   await snap('01-daily'); document.getElementById('btn-daily-close')?.click();
   for (let i = 0; i < 6; i++) step(0.5); // let the showcase camera settle
   await snap('02-home-fresh');
