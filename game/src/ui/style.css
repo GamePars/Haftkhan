@@ -212,6 +212,9 @@ body.reduced-motion .ui #btn-start, body.low-flash .ui #btn-start { animation: r
 .ui .snackbar.warn .ic { color: var(--rose-300); }
 
 /* ---------- tabbar / stat / empty / skeleton ---------- */
+.ui .carousel { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding: 4px; }
+.ui .carousel::-webkit-scrollbar { display: none; }
+.ui .carousel > * { scroll-snap-align: center; flex: none; }
 .ui .tabbar { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-radius: var(--r-lg); background: var(--glass-2); border: 1px solid var(--line-soft); }
 .ui .tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px; border: 0; background: transparent; color: var(--ivory-500); font-family: var(--font-head); font-weight: 700; font-size: .6875rem; cursor: pointer; border-radius: 14px; transition: color var(--t-fast), background var(--t-fast); }
 .ui .tab .ic { width: 24px; height: 24px; transition: transform var(--t-base) var(--ease-back); }
