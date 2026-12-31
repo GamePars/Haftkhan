@@ -27,7 +27,7 @@
     out.maxSlots = Math.max(out.maxSlots, G.slots.filter((s) => s.active).length);
     out.maxCoins = Math.max(out.maxCoins, G.coins.filter((c) => c.active).length);
     out.maxWaters = Math.max(out.maxWaters, G.waters.filter((w) => w.active).length);
-    out.maxToasts = Math.max(out.maxToasts, document.getElementById('toasts').children.length);
+    const msgRoot = document.getElementById('toasts') || document.getElementById('notify'); if (msgRoot) out.maxToasts = Math.max(out.maxToasts, msgRoot.children.length);
   }
   G.renderer.render(G.scene, G.camera);
   // leak checks: ghost slots own cloned materials; after a long run nothing should still reference them once cleared

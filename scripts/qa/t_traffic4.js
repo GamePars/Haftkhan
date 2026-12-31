@@ -51,7 +51,7 @@
         else { const s = mine[0]; if (s && s.kind === 'high' && s.z < 1 && ttc(s) < 0.7) G.duck(); }
         if (G.thirstActive && G.thirst < 80 && !mine.length) {
           const w = G.waters.filter((w) => w.active && !w.mirage && w.z > -50 && w.z < -2).sort((a, b) => b.z - a.z)[0];
-          if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); const freeLane = (l) => !live.some((r) => r.blocked[l] && rowTtc(r) > -0.3 && rowTtc(r) < 1.2); if (wl !== G.lane && freeLane(wl)) { if (wl < G.lane) G.left(); else G.right(); } }
+          if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); const freeLane = (l) => !live.some((r) => r.blocked[l] && rowTtc(r) > -0.3 && rowTtc(r) < 1.2); const path = []; for (let l = Math.min(G.lane, wl); l <= Math.max(G.lane, wl); l++) path.push(l); if (wl !== G.lane && path.every(freeLane)) { if (wl < G.lane) G.left(); else G.right(); } } // never steer through a lane that is about to be blocked
         }
       }
       G.t += 1 / 60; G.update(1 / 60); tt += 1 / 60;
