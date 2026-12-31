@@ -25,7 +25,8 @@
   for (let z = 0; z < 7; z++) { G.startKhan = z; G.khan = -1; G.zoneDist = 400 - 150 + 1; G.encounterDone = false; step(0.3); }
   G.won = true; G.completed = true; G.khan = 6; G.boss = null; G.state = 'running'; G.actions = { jumps: 14, ducks: 9, dodges: 22, counters: 5, perfects: 41 }; G.combo.best = 12; G.finalizeRun();
   await wait(700); await snap('11-results-won');
-  G.startRun('campaign', 0); G.selectBlessing(G.blessingOffer[0]); step(1); G.deathCause = 'dragon'; G.die(); step(2.5);
+  G.startRun('campaign', 0); G.selectBlessing(G.blessingOffer[0]); G.guardCharges = 0; G.freeRevives = 0; G.livesLeft = 0; G.graceT = 0; // deterministic: no guard blessing / extra life absorbs the hit
+  step(1); G.deathCause = 'dragon'; G.die(); step(2.5);
   await wait(700); await snap('12-results-failed');
   // rich results with the optional summary.feed[] (deferred unlocks)
   U.over({ score: 4321, best: 12345, coins: 38, dist: 1240, newBest: false, cause: 'witch', tip: 'توهم سایه ندارد و بنفش می‌تپد؛ از میان همان یکی بگذر.', khan: 4, mode: 'campaign', bestCombo: 7, actions: { jumps: 21, ducks: 6, dodges: 14, counters: 3, perfects: 27 }, blessings: ['پناه ایزدی'], cleared: [true, true, true, false, false, false, false], next: { kind: 'mission', text: 'سفرنامه: ۵۰ سکه در یک سفر جمع کنید' },
