@@ -20,7 +20,7 @@ const boot = () => {
       right: () => game.right(),
       tap: () => game.tap(),
       goto: (zoneDist) => { game.zoneDist = zoneDist; },
-      khan: (i) => { game.khan = i; game.zoneDist = 0; game.world.setZone(i, true); },
+      khan: (i) => { game.khan = i; game.zoneDist = 0; game.world.setZone(i, true); game.audio.setZone(i); },
       boss: (zone) => { game.khan = zone; game.encounterDone = false; game.zoneDist = 3200 + 400 - 150 - 1; },
       cam: (...a) => { game._camOverride = a; },
       camOff: () => { game._camOverride = null; },

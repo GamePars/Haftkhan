@@ -55,6 +55,7 @@ export class Game {
     this.world = new World(this.scene, this.quality);
     Notify.init(this); // messaging service needs the scene (lane decals) before the first resetRun()
     this.audio = new AudioEngine(s);
+    addEventListener('pointerdown', () => { if (!this.audio.playing) { this.audio.setScene('menu'); this.audio.startMusic(); } }, { once: true }); // menu music needs a gesture
 
     this.hero = buildHero(); this.scene.add(this.hero.group);
     this.div = buildDiv(); this.div.group.position.set(0, 0, 16); this.scene.add(this.div.group);
@@ -128,6 +129,7 @@ export class Game {
     this.runId = ''; this.runSeed = 0; this.blessingOffer = []; this.blessings = []; this.midRun = false; this.effects = {};
     this.combo = createComboState(); this.guardCharges = 0; this.warningSeconds = 0; this.comboWindowBonus = 0; this.thirstResistance = 0; this.freeRevives = 0;
     this.boss = null; this.director = null; this.encounterDone = false; this.encounterFailed = false; this.finalePending = false;
+    this.audio?.setBoss(false);
     this.thirst = 100; this.thirstActive = false; this.victoryT = 0; this.won = false; this.completed = false;
     this.khan = -1; this.zoneDist = 0; this.lap = 0; this.deathCause = 'obstacle'; this.summary = null;
     this.reactT = 0; this.reactKind = ''; this.ropeT = 0; this.hintT = 0;
@@ -245,7 +247,7 @@ export class Game {
     if (['running', 'paused', 'dying', 'reviving'].includes(this.state)) { this.deathCause = 'quit'; this.finalizeRun(); }
     else if (this.state === 'over') this.finalizeRun();
     if (this.state === 'blessingSelect') { UI.hideBlessingChoice(); }
-    this.midRun = false; this.startKhan = 0; this.resetRun(); this.state = 'menu'; this.speed = 6; UI.refreshMeta(); UI.showScreen('menu'); this.audio.resume(); Notify.setPaused(true); Notify.setPaused(true);
+    this.midRun = false; this.startKhan = 0; this.resetRun(); this.state = 'menu'; this.speed = 6; UI.refreshMeta(); UI.showScreen('menu'); this.audio.setScene('menu'); this.audio.setBoss(false); this.audio.resume(); Notify.setPaused(true);
   }
 
   score() { return Math.floor(this.dist) + this.coinsRun * 5 + this.bonus; }
@@ -522,6 +524,7 @@ export class Game {
   enterKhan() {
     const zi = this.khan, z = ZONES[zi];
     this.world.setZone(zi);
+    this.audio.setScene('run', { zone: zi, seed: this.runSeed }); this.audio.setZone(zi); // the khan's mood; a new run = a new suite
     this.run.khan = Math.max(this.run.khan, this.mode === 'campaign' ? zi + 1 : KHANS);
     const unlocked = !this.store.data.codex[zi];
     if (unlocked) this.store.update((s) => { s.codex[zi] = true; s.records.khanBest = Math.max(s.records.khanBest, zi + 1); });
@@ -540,6 +543,7 @@ export class Game {
   startEncounter() {
     const zone = Math.max(0, this.khan) % KHANS;
     this.boss = createEncounter(zone);
+    this.audio.setBoss(true);
     this.director = directorFor(zone);
     this.director.start(this, this.boss);
     const def = this.boss.def;
@@ -570,7 +574,7 @@ export class Game {
     const b = this.boss; if (!b) return;
     this.director.cleanup(this); this.hideWindowPrompt();
     const zone = b.zone, def = b.def;
-    this.boss = null; this.encounterDone = true; this.encounterFailed = false;
+    this.boss = null; this.audio.setBoss(false); this.encounterDone = true; this.encounterFailed = false;
     this.zoneDist = Math.min(this.zoneDist, ZONE_LEN - 50); // a short victory ride to the khan boundary (a trial may hold the khan for a long time)
     this.run.bosses[zone]++;
     const gained = addBondXp(this.store.data.rakhsh, 10 + (b.stats.hits === 0 ? 5 : 0));
@@ -594,7 +598,7 @@ export class Game {
     const b = this.boss; if (!b) return;
     this.director.cleanup(this); this.hideWindowPrompt();
     this.encounterFailed = { zone: b.zone, reason };
-    this.boss = null; this.encounterDone = true;
+    this.boss = null; this.audio.setBoss(false); this.encounterDone = true;
     this.deathCause = reason === 'thirst' ? 'thirst' : reason === 'timeout' ? 'timeout' : 'boss';
     this.platform.event('boss_fail', { zone: b.zone, reason, phase: b.phaseIndex, progress: b.progress });
     this.audio.play('fail');
@@ -725,6 +729,7 @@ export class Game {
   }
   finalizeRun() {
     if (!claimRunFinalization(this.run)) return false;
+    this.audio.setBoss(false);
     this.state = 'over';
     const sc = this.score(), d = this.store.data, newBest = sc > d.records.best, dist = Math.floor(this.dist);
     const maxed = Object.keys(UPGRADES).some((key) => d.upgrades[key] >= UPGRADES[key].max) ? 1 : 0;
