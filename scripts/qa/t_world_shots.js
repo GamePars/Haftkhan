@@ -3,7 +3,13 @@
 (async () => {
   const G = game; const out = { shots: [], info: {}, errors: [] };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const snap = async (name) => { G.renderer.render(G.scene, G.camera); await wait(80); await window.__snap(name); out.shots.push(name); };
+  const snap = async (name) => {
+    // overlays never hide the world in these shots: resolve a pending mid-run blessing and wait out the screen fade
+    if (G.state === 'blessingSelect') G.selectBlessing(G.blessingOffer[0]);
+    UI.hideBlessingChoice?.(); UI.showScreen('none');
+    await wait(420);
+    G.renderer.render(G.scene, G.camera); await wait(80); await window.__snap(name); out.shots.push(name);
+  };
   const step = (sec, fn) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { if (fn) fn(); G.t += 1 / 60; G.update(1 / 60); } };
   const measure = () => { G.renderer.render(G.scene, G.camera); const r = G.renderer.info.render; return { calls: r.calls, tris: r.triangles }; };
   const origErr = console.error; console.error = (...a) => { out.errors.push('console.error: ' + a.map(String).join(' ').slice(0, 300)); };

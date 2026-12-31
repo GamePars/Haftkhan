@@ -250,7 +250,7 @@ def strip(path, widths, thickness=0.02, normal_hint=(0, 0, 1), side=None):
     for i in range(len(pts) - 1):
         bm.faces.new((left[i], right[i], right[i + 1], left[i + 1]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    if thickness > 0: bmesh.ops.solidify(bm, geom=list(bm.faces), dist=thickness)
+    if thickness > 0: bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=thickness)
     return bm
 
 
@@ -262,7 +262,7 @@ def polygon(points_xz, thickness=0.03, plane='XZ'):
         vs.append(bm.verts.new((a, 0, b) if plane == 'XZ' else (0, a, b)))
     bm.faces.new(vs)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    if thickness > 0: bmesh.ops.solidify(bm, geom=list(bm.faces), dist=thickness)
+    if thickness > 0: bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=thickness)
     return bm
 
 
@@ -407,6 +407,18 @@ def p_checker(a, b, size, offset=0.0):
     return f
 
 
+def p_brick(tones, course=0.18, width=0.42, axis='z', seed=0):
+    """per-face brick courses (use with per_face=True): running bond along x (or z) with mortar-darkened tones."""
+    r = random.Random(seed)
+    def f(co, n):
+        u = co.x if axis == 'z' else co.z
+        row = math.floor((co.z if axis == 'z' else co.y) / course)
+        col = math.floor(u / width + 0.5 * (row % 2))
+        k = (col * 7 + row * 13 + seed * 5) % 1000
+        return tones[k % len(tones)]
+    return f
+
+
 def p_strata(base, dark, period=0.35, seed=0):
     """horizontal sediment bands (rock, sandstone)"""
     def f(co, n):
@@ -442,6 +454,12 @@ def cavity(base_fn, amount=0.3, lo=0.0, hi=0.0):
     return f
 
 
+def lighten(c, n, amount=0.2, tint=(1.0, 0.97, 0.9)):
+    """brighten up-facing surfaces of a finished colour"""
+    k = max(0.0, n.z) * amount
+    return (c[0] * (1 + k * tint[0]), c[1] * (1 + k * tint[1]), c[2] * (1 + k * tint[2]), 1)
+
+
 def darken(c, n, amount=0.3):
     """darken downward-facing surfaces of a finished colour"""
     k = 1.0 - amount * max(0.0, -n.z)
@@ -463,40 +481,40 @@ def tris(ob):
     return len(me.loop_triangles)
 
 
-def finish(out_dir=None, export=True, name=None, keep_armature=None):
-    """join all parts into one mesh at the origin, apply transforms, export <out_dir>/<name>.glb."""
+def finish(out_dir=None, export=True, name=None, rig=None):
+    """join all parts into one mesh at the origin, apply transforms; rig(mesh) -> armature for skinned props;
+    export <out_dir>/<name>.glb. Returns (mesh object, stats)."""
     objs = [o for o in PARTS if o.name in bpy.data.objects]
     bpy.ops.object.select_all(action='DESELECT')
     for o in objs: o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
     if len(objs) > 1: bpy.ops.object.join()
     ob = bpy.context.view_layer.objects.active
-    name = name or (bpy.context.scene.name if False else (ob.name))
-    ob.name = name; ob.data.name = name
+    ob.name = name or ob.name; ob.data.name = ob.name
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    # make sure colour data is finite and the attribute is active
     me = ob.data
     ca = me.color_attributes.get("Col")
     me.color_attributes.active_color = ca
     try: me.color_attributes.render_color_index = list(me.color_attributes).index(ca)
     except Exception: pass
-    stats = {"tris": tris(ob), "verts": len(me.vertices), "parts": len(objs)}
     for a in me.color_attributes:
         if a.name != "Col": me.color_attributes.remove(a)
-    if keep_armature: parent_to(ob, keep_armature)
+    stats = {"tris": tris(ob), "verts": len(me.vertices), "parts": len(objs)}
+    arm = rig(ob) if rig else None
+    if arm: parent_to(ob, arm)
     bpy.ops.object.select_all(action='DESELECT')
     for o in bpy.data.objects:
         if o.type in ('MESH', 'ARMATURE'): o.select_set(True)
-    bpy.context.view_layer.objects.active = keep_armature or ob
+    bpy.context.view_layer.objects.active = arm or ob
     if export:
-        path = os.path.join(out_dir, name + ".glb")
+        path = os.path.join(out_dir, ob.name + ".glb")
         bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_apply=True, export_yup=True, export_animations=False,
                                   export_vertex_color='ACTIVE', export_texcoords=False, export_normals=True, use_selection=True,
                                   export_materials='EXPORT', export_extras=False, export_skins=True, export_influence_nb=4)
         stats["bytes"] = os.path.getsize(path)
         stats["path"] = path
-    for o in list(bpy.data.objects):
-        if o is not keep_armature and o is not ob: bpy.data.objects.remove(o, do_unlink=True)
+        stats["bones"] = [b.name for b in arm.data.bones] if arm else []
+    PARTS.clear()
     return ob, stats
 
 
@@ -521,6 +539,22 @@ def armature(name, bones):
     arm.show_in_front = True
     arm.data.display_type = 'STICK'
     return arm
+
+
+def skin(ob, arm, weights):
+    """skin a joined mesh: weights = {bone_name: fn(co) -> 0..1}; vertices with no weight go to the first bone
+    (the root). Smooth fn() = blends across joints."""
+    import mathutils
+    groups = {b: ob.vertex_groups.new(name=b) for b in arm.data.bones.keys()}
+    order = list(groups.keys())
+    for v in ob.data.vertices:
+        ws = [(b, max(0.0, min(1.0, fn(v.co)))) for b, fn in weights.items()]
+        ws = [(b, w) for b, w in ws if w > 1e-4]
+        if not ws: ws = [(order[0], 1.0)]
+        tot = sum(w for _, w in ws)
+        for b, w in ws: groups[b].add([v.index], w / tot, 'REPLACE')
+    ob.vertex_groups.active = groups[order[0]]
+    return groups
 
 
 def weight(ob, bone, fn, rigid=True):
