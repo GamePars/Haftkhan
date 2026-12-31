@@ -182,30 +182,32 @@
 
   }
   if (want('ui')) {
-      // ===== 5. UI flows: mode select, map, cancel blessing, pause/resume, settings =====
+      // ===== 5. UI flows: mode sheet, map, cancel blessing, pause/resume, settings, codex =====
       G.toMenu();
-      check('menu: back at menu', G.state === 'menu');
+      check('menu: back at menu', G.state === 'menu' && !document.getElementById('screen-menu').classList.contains('hidden'));
       document.getElementById('btn-start').click();
-      check('menu: start opens mode select', !document.getElementById('screen-mode').classList.contains('hidden'));
-      check('menu: campaign card mentions progress', document.getElementById('mode-campaign-meta').textContent.length > 3, document.getElementById('mode-campaign-meta').textContent);
+      check('menu: start opens mode sheet', !document.getElementById('screen-mode').classList.contains('hidden') && !document.getElementById('screen-menu').classList.contains('hidden'));
+      const modeMeta = document.getElementById('mode-campaign-meta').textContent;
       document.getElementById('btn-mode-close').click();
+      check('menu: campaign card mentions progress and the sheet closes', modeMeta.length > 3 && document.getElementById('screen-mode').classList.contains('hidden'), modeMeta);
       window.UI.openMap();
       const tiles = document.querySelectorAll('.map-tile').length;
       const clearedTiles = document.querySelectorAll('.map-tile.cleared').length;
-      check('map: seven tiles, all cleared after the campaign', tiles === 7 && clearedTiles === 7, { tiles, clearedTiles });
+      const trail = document.querySelectorAll('#map-grid .map-trail path').length;
+      check('map: seven tiles, all cleared after the campaign, joined by a 6-segment trail', tiles === 7 && clearedTiles === 7 && trail === 6, { tiles, clearedTiles, trail });
       check('map: detail has a start button', !!document.getElementById('btn-map-start'));
       window.UI.showScreen('menu');
       G.startRun('campaign', 0);
       check('blessing: initial offer shows a back button', !document.getElementById('btn-blessing-back').classList.contains('hidden'));
-      check('blessing: cancel returns to menu without a run', G.cancelBlessing() && G.state === 'menu');
+      check('blessing: cancel returns to menu without a run', G.cancelBlessing() && G.state === 'menu' && document.getElementById('blessing-modal').classList.contains('hidden'));
       startRun('endless', 0);
       play(2);
       G.pause(); check('pause: state paused and overlay shown', G.state === 'paused' && !document.getElementById('screen-pause').classList.contains('hidden'));
       const d0 = G.dist; play(1); check('pause: distance frozen while paused', Math.abs(G.dist - d0) < 1e-9, G.dist - d0);
-      G.resume(); check('pause: resume returns to running', G.state === 'running');
+      G.resume(); check('pause: resume returns to running', G.state === 'running' && document.getElementById('screen-pause').classList.contains('hidden'));
       // settings: text scale / low flash
       const s = G.store.data.settings;
-      s.textScale = 1.3; window.UI.applyAccessibility(); check('settings: text scale class applied', document.body.classList.contains('text-xl'));
+      s.textScale = 1.3; window.UI.applyAccessibility(); check('settings: text scale class applied', document.body.classList.contains('text-xl') && document.documentElement.classList.contains('text-xl'));
       s.textScale = 1; window.UI.applyAccessibility();
       s.lowFlash = true; window.UI.applyAccessibility(); check('settings: low-flash class applied', document.body.classList.contains('low-flash')); s.lowFlash = false; window.UI.applyAccessibility();
       // codex tabs + bestiary
