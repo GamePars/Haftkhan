@@ -99,6 +99,16 @@ export function buildObstacle(kind, zone, len = 2, variant = 0) {
   return { group: g, u, model: m };
 }
 
+/**
+ * any Blender prop as a standalone object (for game.js's procedural set pieces: boulder → 'de_rock2', fire →
+ * 'ob_torchstand', lasso pole → 'de_brokencolumn', finale target → 'ob_crystalobelisk'); shared prop material.
+ */
+export function buildProp(name, opts = {}) {
+  const m = instantiate(name, { material: () => opts.material || VC, castShadow: opts.castShadow ?? true, receiveShadow: false });
+  if (opts.scale && opts.scale !== 1) m.root.scale.setScalar(opts.scale);
+  return m.root;
+}
+
 // ---------------- Power-ups ----------------
 /** power-up ring that tolerates the game's `ring.rotation.x = t * k` (it counter-rotates and spins about Y) */
 function powerRing(color) {

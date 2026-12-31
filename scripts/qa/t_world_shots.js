@@ -55,6 +55,7 @@
     }
     freeSpeed = false; G.speed = 0; G.spawnDist = 1e6;
     for (const c of G.coins) c.active = false;
+    W.gate.visible = false;   // gates (14 m tall, anywhere along the road) would sit in front of these cameras
     // ---------- 2. mountains / horizon per khan (camera looking far ahead)
     for (let z = 0; z < 7; z++) {
       G.khan = z; W.setZone(z, true); G.encounterDone = true;
@@ -64,7 +65,7 @@
     }
     hk.camOff();
     // gate close-up (gates are instanced: move the first instance)
-    { W.gateZ[0] = -34; step(0.05); hk.cam(12, 9, -2, 0, 6, -34, 58); step(0.05); await snap('gate-closeup'); hk.camOff(); W.gateZ[0] = -60; }
+    { W.gate.visible = true; W.gateZ[0] = -34; step(0.05); hk.cam(12, 9, -2, 0, 6, -34, 58); step(0.05); await snap('gate-closeup'); hk.camOff(); W.gateZ[0] = -60; W.gate.visible = false; }
     // ---------- 3. obstacle kinds per zone: a diagonal row (low / high / full) seen from an elevated chase angle
     for (let z = 0; z < 7; z++) {
       G.khan = z; W.setZone(z, true); G.encounterDone = true;
@@ -92,12 +93,13 @@
     }
     // ---------- 4. pick-ups and coins
     {
+      for (const s of G.slots) G.clearSlot(s);
       for (const p of G.pus) { p.active = false; p.group.visible = false; } // free the pool (rides may leave all 6 active)
       G.spawnPowerup('feather', 0, -7); G.spawnPowerup('mace', 1, -7); G.spawnPowerup('cup', 2, -7);
       for (let i = 0; i < 8; i++) G.addCoin([-2.3, 0, 2.3][i % 3], 1.0, -9.5 - i * 1.6);
       G.spawnWater(0, -6); G.spawnWater(2, -7, true);
       step(0.2);
-      hk.cam(0, 4.6, -1.5, 0, 1.2, -9, 55); step(0.05); await snap('pickups-closeup');
+      hk.cam(0, 5.5, -1, 0, 1.0, -7.5, 78); step(0.05); await snap('pickups-closeup');
       hk.cam(0, 5.3, 8.6, 0, 0.9, -14, 60); step(0.05); await snap('pickups-chase');
       hk.camOff();
       for (const p of G.pus) { p.active = false; p.group.visible = false; }
@@ -123,12 +125,13 @@
       W.setMood('dark', 0.7); step(2.5); await snap('mood-dark-div'); W.setMood('normal'); step(2.5);
     }
     // ---------- 7. debris burst
-    { hk.khan(0); for (const s of G.slots) G.clearSlot(s);
+    { hk.khan(0); for (const s of G.slots) G.clearSlot(s); W.gate.visible = false;
       hk.cam(3.5, 3.2, 2.5, 0, 1, -4, 50); step(0.05);
       W.burst({ x: 0, y: 1.2, z: -4 }, 24, '#c8b090'); step(0.22);
       out.burst = { live: W.dData.filter((d) => d.life > 0).length, visible: W.debris.visible, inScene: W.debris.parent === G.scene, puffs: W.puffs.filter((q) => q.s.visible).length, state: G.state, speed: G.speed };
       await snap('burst', true); hk.camOff(); }
     // ---------- 8. zone crossfade (khan 1 → khan 4, mid-blend and settled)
+    W.gate.visible = true;
     { hk.khan(0); step(0.5); freeSpeed = true; G.speed = 14; G.khan = 3; W.setZone(3, false); step(1.6); await snap('crossfade-1to4-mid'); step(3); await snap('crossfade-1to4-end'); freeSpeed = false; G.speed = 0; }
     // ---------- 9. menu
     G.toMenu(); step(1); await snap('menu');
