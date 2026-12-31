@@ -850,3 +850,173 @@ def run(build, script_file, default_name):
             p = sheet(os.path.join(rdir, name + '-cy.png'), views=views, res=max(260, int(res * 0.9)), engine='CYCLES', focus=focus)
             print('SHEET', p, f'{time.time() - t1:.1f}s')
     return rig, meshes
+
+
+# ------------------------------------------------------------------ reusable character parts
+def scale_mesh(ob, s):
+    """scale a mesh's vertices about the origin (after the parts are built, before painting)."""
+    if s != 1.0:
+        ob.data.transform(Matrix.Scale(s, 4))
+
+
+def humanoid(mats, spec):
+    """Standing biped built at 1.8 m (then scaled to spec['height']), facing +Y, arms hanging, legs straight.
+    spec: { height, bulk: {torso, arm, leg}, head_scale, belly, jaw (big lower jaw), neck_len, lean (torso bent fwd),
+            bare (no feet), leg_len, hunch }.
+    Returns dict: objs [(ob, None, 'body')] (single sculpted mass), bones [(name, head, tail, parent)] (scaled),
+    masks(P) → {head, jaw, arm, fore, hand, leg, lower, boot, torso, hips} soft masks in scaled coordinates."""
+    bt = spec.get('bulk', {})
+    B = lambda k: bt.get(k, 1.0)
+    S = spec.get('height', 1.8) / 1.8
+    HS = spec.get('head_scale', 1.0)
+    lean = spec.get('lean', 0.0)
+    belly = spec.get('belly', 1.0)
+    ll = spec.get('leg_len', 1.0)
+    m = M()
+    # joints (unit scale, pre-lean)
+    hip = 0.95 * ll
+    knee = 0.50 * ll
+    ank = 0.09 * ll
+    sh = 1.42
+    nk = spec.get('neck_len', 0.12)
+    sw = 0.21 * B('torso')
+    # ---- legs + feet
+    if not spec.get('bare'):
+        for sx in (-1, 1):
+            x = sx * 0.105 * B('leg')
+            m.sweep([(x, 0, hip + 0.06, 0.088 * B('leg'), 0.09 * B('leg')), (x, 0, 0.78 * ll, 0.078 * B('leg'), 0.08 * B('leg')), (x, 0.005, 0.62 * ll, 0.066 * B('leg'), 0.07 * B('leg')),
+                     (x, 0.01, knee, 0.058 * B('leg'), 0.062 * B('leg')), (x, 0.005, 0.40 * ll, 0.05 * B('leg'), 0.052 * B('leg')), (x, 0.0, 0.2 * ll, 0.042 * B('leg'), 0.045 * B('leg')), (x, 0.0, ank + 0.02, 0.04 * B('leg'), 0.042 * B('leg'))], sections=12, steps=2, cap1=False)
+            m.sweep([(x, -0.03, ank + 0.03, 0.042 * B('leg'), 0.045 * B('leg')), (x, 0.08, ank + 0.0, 0.045 * B('leg'), 0.04 * B('leg')), (x, 0.2 * B('leg'), 0.02, 0.012, 0.01)], sections=10, steps=2)
+    # ---- pelvis + torso loft (front / back radii), bent forward by `lean`
+    def tz(z):
+        return z
+    ty = lambda z: -lean * (z - hip) ** 1.6 * 0.5
+    m.ell((0, 0, hip + 0.02), (0.16 * B('torso'), 0.11 * B('torso'), 0.09 * B('torso')))
+    T = spec.get('torso') or [(hip, 0.15, 0.10 * belly, 0.10), (hip + 0.14, 0.155, 0.11 * belly, 0.105), (hip + 0.30, 0.19, 0.13 * belly, 0.11), (hip + 0.43, 0.21, 0.12, 0.10), (sh, 0.17 * B('torso'), 0.09, 0.08)]
+    ctrl = []
+    for (z, rx, rf, rb) in T:
+        ctrl.append((0, ty(z), z, rx * B('torso'), rf * belly if rf > 0 else rf, rb * belly if rb > 0 else rb))
+    # upward sweep: U = +Y, so the 5th value is the front radius and the 6th the back radius
+    m.sweep(ctrl, sections=18, steps=2, power=2.3)
+    for sx in (-1, 1):
+        m.ell((sx * 0.085 * B('torso'), ty(hip + 0.34) + 0.085, hip + 0.33), (0.09 * B('torso'), 0.05, 0.075))        # pec
+        m.ell((sx * 0.09 * B('torso'), ty(hip + 0.33) - 0.085, hip + 0.31), (0.09 * B('torso'), 0.05, 0.09))          # back
+        m.ell((sx * sw, ty(sh), sh - 0.02), (0.075 * B('arm'), 0.08 * B('arm'), 0.075 * B('arm')))                  # deltoid
+    m.sweep([(0, ty(sh - 0.02), sh - 0.02, 0.085 * B('torso'), 0.08 * B('torso')), (0, ty(sh), sh + nk * 0.5, 0.062 * B('torso'), 0.06 * B('torso')), (0, ty(sh) + 0.01, sh + nk + 0.05, 0.058 * B('torso'), 0.058 * B('torso'))], sections=12, steps=2, cap1=False)
+    # ---- head (scaled about its centre) + face
+    hc = (0, ty(sh) + 0.01, sh + nk + 0.15 * HS)
+    hv = []
+    hv += m.ell(hc, (0.095, 0.105, 0.105), seg=16, ring=12)
+    jaw = spec.get('jaw', 1.0)
+    hv += m.ell((hc[0], hc[1] + 0.065, hc[2] - 0.045), (0.078, 0.065 * jaw, 0.08))
+    hv += m.ell((hc[0], hc[1] + 0.07, hc[2] - 0.11), (0.06 * jaw, 0.05 * jaw, 0.04))
+    hv += m.ell((hc[0], hc[1] + 0.05, hc[2] - 0.075), (0.085 * jaw, 0.075 * jaw, 0.05 * jaw))   # lower jaw block
+    hv += [v for ring in m.sweep([(hc[0], hc[1] + 0.10, hc[2] + 0.03, 0.02, 0.015), (hc[0], hc[1] + 0.13, hc[2] - 0.02, 0.024, 0.022), (hc[0], hc[1] + 0.145, hc[2] - 0.045, 0.026, 0.02)], sections=8, steps=2) for v in ring]
+    for sx in (-1, 1):
+        hv += m.ell((hc[0] + sx * 0.07, hc[1] + 0.045, hc[2] - 0.045), (0.045, 0.045, 0.042))
+        hv += m.ell((hc[0] + sx * 0.113, hc[1] - 0.005, hc[2]), (0.02, 0.018, 0.038))
+    import bmesh
+    bmesh.ops.transform(m.bm, matrix=Matrix.Translation(Vector(hc)) @ Matrix.Scale(HS, 4) @ Matrix.Translation(-Vector(hc)), verts=list(set(v for v in hv)))
+    # ---- arms + hands
+    if not spec.get('noarms'):
+        for sx in (-1, 1):
+            e = (sx * (0.19 * B('torso') + 0.045 * B('arm')), ty(sh) + 0.01, sh - 0.28)
+            w = (sx * (0.19 * B('torso') + 0.06 * B('arm')), ty(sh) + 0.03, sh - 0.50)
+            m.sweep([(sx * 0.19 * B('torso'), ty(sh), sh - 0.02, 0.08 * B('arm'), 0.08 * B('arm')), (sx * (0.19 * B('torso') + 0.03 * B('arm')), ty(sh) + 0.005, sh - 0.14, 0.068 * B('arm'), 0.068 * B('arm')),
+                     (e[0], e[1], e[2], 0.058 * B('arm'), 0.058 * B('arm')), (sx * (0.19 * B('torso') + 0.055 * B('arm')), ty(sh) + 0.025, sh - 0.40, 0.056 * B('arm'), 0.056 * B('arm')), (w[0], w[1], w[2], 0.044 * B('arm'), 0.044 * B('arm'))], sections=10, steps=2, cap1=False)
+            m.ell((sx * (w[0] + 0.005 * B('arm')), w[1] + 0.02, w[2] - 0.06), (0.04 * B('arm'), 0.05 * B('arm'), 0.058 * B('arm')))
+    body = m.obj('body', mats['vc'])
+    K_sculpt(body, spec)
+    scale_mesh(body, S)
+    tz_ = np.array([c[2] for c in ctrl]) * S
+    trx = np.array([c[3] for c in ctrl]) * S
+    J = dict(hip=hip * S, knee=knee * S, ank=ank * S, sh=sh * S, sw=sw * S, head_c=(hc[0] * S, hc[1] * S, hc[2] * S), elbow=(0.235 * B('arm') * S, (ty(sh) + 0.01) * S, (sh - 0.28) * S), wrist_z=(sh - 0.50) * S, S=S, HS=HS, B=B, lean=lean, ll=ll, torso_z=tz_, torso_rx=trx)
+    bones = [('root', (0, 0, 0), (0, 0.3 * S, 0), None), ('body', (0, 0, J['hip']), (0, ty(hip) * S, J['hip'] + 0.2 * S), 'root'),
+             ('head', (0, ty(sh) * S, sh * S), (0, ty(sh) * S + 0.02 * S, sh * S + 0.3 * S), 'body')]
+    if spec.get('jawbone'):
+        bones.append(('jaw', (hc[0] * S, (hc[1] + 0.05) * S, (hc[2] - 0.07) * S), (hc[0] * S, (hc[1] + 0.14) * S, (hc[2] - 0.075) * S), 'head'))
+    for sx, nm in ((-1, 'L'), (1, 'R')):
+        ex, ey, ez = J['elbow']
+        bones += [('arm_%s_upper' % nm, (sx * 0.19 * B('torso') * S, ty(sh) * S, (sh - 0.02) * S), (sx * ex, ey, ez), 'body'),
+                  ('arm_%s_fore' % nm, (sx * ex, ey, ez), (sx * (0.19 * B('torso') + 0.06 * B('arm')) * S, (ty(sh) + 0.03) * S, J['wrist_z']), 'arm_%s_upper' % nm)]
+        if not spec.get('bare'):
+            x = sx * 0.105 * B('leg') * S
+            bones += [('leg_%s_upper' % nm, (x, 0, hip * S), (x, 0.01 * S, knee * S), 'body'), ('leg_%s_lower' % nm, (x, 0.01 * S, knee * S), (x, 0, ank * S), 'leg_%s_upper' % nm)]
+
+    def masks(P):
+        x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+        hc_z = J['head_c'][2]
+        head = hstep(sh * S - 0.02 * S, sh * S + 0.04 * S, z)
+        tw = np.interp(z, J['torso_z'], J['torso_rx'])      # torso half-width at this height
+        arm = hstep(tw + 0.025 * S, tw + 0.06 * S, x) * hstep(J['wrist_z'] - 0.12 * S, J['wrist_z'] - 0.05 * S, z) * (1 - head) if not spec.get('bare') else np.zeros(len(P))
+        hand = hstep(J['sw'] * 0.9, J['sw'] * 1.0, x) * (z < J['wrist_z'] - 0.03 * S) * (z > J['wrist_z'] - 0.16 * S)
+        if spec.get('bare'):
+            hand = hstep(J['sw'] * 0.9, J['sw'] * 1.0, x) * (z < J['wrist_z'] - 0.03 * S) * (z > J['wrist_z'] - 0.16 * S)
+        fore = arm * (1 - hstep(J['elbow'][2] - 0.06 * S, J['elbow'][2] + 0.06 * S, z))
+        leg = hstep(J['hip'] + 0.08 * S, J['hip'] - 0.02 * S, z) * (1 - arm - hand)
+        lower = leg * hstep(J['knee'] + 0.08 * S, J['knee'] - 0.08 * S, z)
+        boot = hstep(J['ank'] + 0.12 * S, J['ank'] + 0.04 * S, z)
+        torso = hstep(J['hip'] - 0.02 * S, J['hip'] + 0.10 * S, z) * np.maximum(0, 1 - arm - hand - head)
+        jaw = np.zeros(len(P))
+        if spec.get('jawbone'):
+            jaw = head * hstep(hc_z - 0.03 * S * J['HS'], hc_z - 0.08 * S * J['HS'], z) * (y > J['head_c'][1] + 0.03 * S * J['HS'])
+        return dict(head=head, arm=arm, fore=fore, hand=hand, leg=leg, lower=lower, boot=boot, torso=torso, hips=1 - leg - torso - arm - hand - head, jaw=jaw)
+    return dict(objs=[(body, None, 'body')], bones=bones, masks=masks, J=J, S=S, head_c=J['head_c'])
+
+
+def K_sculpt(body, spec):
+    sculpt(body, spec.get('voxel', 0.022), smooth_iters=6, target=spec.get('target', 3800))
+
+
+def humanoid_weights(ob, masks, extra=None):
+    """standard biped skin weights from the humanoid masks (plus optional extra bone weights from extra(P) → {bone: w})."""
+    def w(P):
+        mm = masks(P)
+        out = {'body': np.maximum(0, mm['torso'] + mm['hips'] * 0.35), 'head': mm['head'] * (1 - mm['jaw'])}
+        if 'jaw' in (extra or {}) or mm['jaw'].max() > 0:
+            out['jaw'] = mm['jaw']
+        out['arm_L_upper'] = mm['arm'] * (1 - mm['fore'] / np.maximum(mm['arm'], 1e-6)) * (P[:, 0] < 0)
+        out['arm_R_upper'] = mm['arm'] * (1 - mm['fore'] / np.maximum(mm['arm'], 1e-6)) * (P[:, 0] > 0)
+        out['arm_L_fore'] = mm['fore'] * (P[:, 0] < 0) + mm['hand'] * (P[:, 0] < 0)
+        out['arm_R_fore'] = mm['fore'] * (P[:, 0] > 0) + mm['hand'] * (P[:, 0] > 0)
+        out['leg_L_upper'] = mm['leg'] * (1 - mm['lower'] / np.maximum(mm['leg'], 1e-6)) * (P[:, 0] < 0)
+        out['leg_R_upper'] = mm['leg'] * (1 - mm['lower'] / np.maximum(mm['leg'], 1e-6)) * (P[:, 0] > 0)
+        out['leg_L_lower'] = mm['lower'] * (P[:, 0] < 0)
+        out['leg_R_lower'] = mm['lower'] * (P[:, 0] > 0)
+        if extra:
+            for k, v in extra(P, mm).items():
+                out[k] = np.maximum(out.get(k, 0), v)
+        return out
+    weight(ob, w)
+
+
+def finalize(objs, bones, mats, names, target_default=None):
+    """armature → bind → upright → merge the objects by material into one skinned mesh per material.
+    names: {material_key: (mesh_name, tri_target or None)}; objects are matched by their first material."""
+    rig = armature('rig', bones)
+    all_objs = [o for (o, _, _) in objs]
+    bind(all_objs, rig)
+    upright(rig)
+    meshes = []
+    groups = {key: [o for (o, _, _) in objs if o.data.materials[0] is mat] for key, mat in mats.items()}   # before any merge
+    for key, mat in mats.items():
+        group = groups[key]
+        if not group:
+            continue
+        name, target = names[key]
+        ob = merge(group, name, target=target if target else target_default)
+        if not any(m.type == 'ARMATURE' for m in ob.modifiers):
+            md = ob.modifiers.new('Armature', 'ARMATURE')
+            md.object = rig
+            ob.parent = rig
+        meshes.append(ob)
+    return rig, meshes
+
+
+def rigid_all(objs, skip=('body',)):
+    """rigid-bind every tagged object (bone given) — call after the main body weights."""
+    for (ob, bone, tag) in objs:
+        if bone and ob.name not in bpy.data.objects:
+            continue
+        if bone:
+            rigid(ob, bone)
