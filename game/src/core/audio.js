@@ -109,12 +109,15 @@ export class AudioEngine {
 
   // ---- effects ----------------------------------------------------------------------------------------
   play(name) {
-    if (!this.ctx || this.muted || this.sfxVol <= 0 || this._userPaused) return;
+    if (!this.ctx || this.muted || this.sfxVol <= 0) return;
+    if (!this.offline && this.ctx.state !== 'running') return; // a suspended context would queue the cue and burst on resume
     if (name === 'click') return this.ui('click');
     this.sfxUnit.play(name, this.now());
   }
+  /** UI sounds: click | open | close | success | error | buy | tab (unknown names fall back to click) */
   ui(name) {
-    if (!this.ctx || this.muted || this.sfxVol <= 0 || this._userPaused) return;
+    if (!this.ctx || this.muted || this.sfxVol <= 0) return;
+    if (!this.offline && this.ctx.state !== 'running') return;
     this.sfxUnit.play(this.sfxUnit.has(name) ? name : 'click', this.now());
   }
 
