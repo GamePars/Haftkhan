@@ -720,7 +720,7 @@ def sheet(out_png, views=('front', 'right', 'back', 'q34', 'game', 'left'), res=
     """render `views` of the whole scene into one contact sheet (Blender's Workbench with vertex colours, or Cycles CPU)."""
     import numpy as np
     scene = bpy.context.scene
-    objs = [o for o in scene.objects if o.type in ('MESH', 'ARMATURE')]
+    objs = [o for o in scene.objects if o.type in ('MESH', 'ARMATURE') and not o.hide_render and not o.name.startswith('pv_')]
     dg = bpy.context.evaluated_depsgraph_get()
     pts = []
     for o in objs:
@@ -837,6 +837,9 @@ def run(build, script_file, default_name):
     if rdir:
         os.makedirs(rdir, exist_ok=True)
         name = os.path.splitext(os.path.basename(glb or script_file))[0]
+        for o in bpy.data.objects:   # hide=<prefix,prefix> — keep some meshes out of the sheets (e.g. the other witch form)
+            if any(o.name.startswith(p) for p in OPT.get('hide', '').split(',') if p):
+                o.hide_render = True
         views = tuple(OPT.get('views', 'front,right,back,q34,game,left').split(','))
         res = int(OPT.get('res', 320))
         focus = None
@@ -968,21 +971,24 @@ def K_sculpt(body, spec):
     sculpt(body, spec.get('voxel', 0.022), smooth_iters=6, target=spec.get('target', 3800))
 
 
-def humanoid_weights(ob, masks, extra=None):
-    """standard biped skin weights from the humanoid masks (plus optional extra bone weights from extra(P) → {bone: w})."""
+def humanoid_weights(ob, masks, extra=None, leg_bones=True):
+    """standard biped skin weights from the humanoid masks (plus optional extra bone weights from extra(P) → {bone: w}).
+    leg_bones=False: legless (robed) bodies — the leg mask folds into the body bone."""
     def w(P):
         mm = masks(P)
-        out = {'body': np.maximum(0, mm['torso'] + mm['hips'] * 0.35), 'head': mm['head'] * (1 - mm['jaw'])}
+        base = mm['torso'] + mm['hips'] * 0.35 + (0 if leg_bones else mm['leg'] + mm['lower'])
+        out = {'body': np.maximum(0, base), 'head': mm['head'] * (1 - mm['jaw'])}
         if 'jaw' in (extra or {}) or mm['jaw'].max() > 0:
             out['jaw'] = mm['jaw']
         out['arm_L_upper'] = mm['arm'] * (1 - mm['fore'] / np.maximum(mm['arm'], 1e-6)) * (P[:, 0] < 0)
         out['arm_R_upper'] = mm['arm'] * (1 - mm['fore'] / np.maximum(mm['arm'], 1e-6)) * (P[:, 0] > 0)
         out['arm_L_fore'] = mm['fore'] * (P[:, 0] < 0) + mm['hand'] * (P[:, 0] < 0)
         out['arm_R_fore'] = mm['fore'] * (P[:, 0] > 0) + mm['hand'] * (P[:, 0] > 0)
-        out['leg_L_upper'] = mm['leg'] * (1 - mm['lower'] / np.maximum(mm['leg'], 1e-6)) * (P[:, 0] < 0)
-        out['leg_R_upper'] = mm['leg'] * (1 - mm['lower'] / np.maximum(mm['leg'], 1e-6)) * (P[:, 0] > 0)
-        out['leg_L_lower'] = mm['lower'] * (P[:, 0] < 0)
-        out['leg_R_lower'] = mm['lower'] * (P[:, 0] > 0)
+        if leg_bones:
+            out['leg_L_upper'] = mm['leg'] * (1 - mm['lower'] / np.maximum(mm['leg'], 1e-6)) * (P[:, 0] < 0)
+            out['leg_R_upper'] = mm['leg'] * (1 - mm['lower'] / np.maximum(mm['leg'], 1e-6)) * (P[:, 0] > 0)
+            out['leg_L_lower'] = mm['lower'] * (P[:, 0] < 0)
+            out['leg_R_lower'] = mm['lower'] * (P[:, 0] > 0)
         if extra:
             for k, v in extra(P, mm).items():
                 out[k] = np.maximum(out.get(k, 0), v)
@@ -1020,3 +1026,163 @@ def rigid_all(objs, skip=('body',)):
             continue
         if bone:
             rigid(ob, bone)
+
+
+def quadruped(mats, spec):
+    """Standing quadruped facing +Y (head at +Y, feet on z = 0), built to size directly (metres).
+    spec: { L (nose→rump length), Hh (withers height), bulk, leg_len (0..1.2), neck_ang (rad from horizontal), neck_len,
+            head_scale, muzzle, wool (bumpy body), leg_bones (2 = upper/lower, 1 = single), voxel, target, belly, leg_r }
+    Returns dict: objs [(body_ob, None, 'body')], bones, masks(P) → {head, jaw, neck, leg_FL/FR/BL/BR, lower_*, torso, tail},
+    J (joints), HR (head radius)."""
+    L, Hh = spec['L'], spec['Hh']
+    bulk = spec.get('bulk', 1.0)
+    ll = spec.get('leg_len', 1.0)
+    hs = spec.get('head_scale', 1.0)
+    muz = spec.get('muzzle', 1.0)
+    hw = 0.13 * L * bulk                      # half-width of the barrel
+    zc = 0.72 * Hh                            # barrel centre height
+    ru, rd = 0.24 * Hh * spec.get('belly', 1.0), 0.22 * Hh
+    y_ch, y_rp = 0.33 * L, -0.42 * L          # chest / rump
+    sh_y, hp_y = 0.27 * L, -0.36 * L
+    sh_z, kn_z = 0.68 * Hh * ll, 0.36 * Hh * ll
+    na = spec.get('neck_ang', 0.8)
+    nl = spec.get('neck_len', 0.22 * L)
+    n0 = Vector((0, y_ch - 0.02 * L, zc + ru * 0.5))
+    n1 = n0 + Vector((0, math.cos(na), math.sin(na))) * nl
+    hr = 0.075 * L * hs                       # head radius
+    hc = n1 + Vector((0, 0.5 * hr, 0.35 * hr))    # head centre
+    m = M()
+    # ---- barrel (rump → chest), asymmetric (back / belly)
+    if spec.get('wool'):
+        m.sweep([(0, y_rp, zc, hw * 0.75, ru * 0.75, rd * 0.8), (0, y_rp + 0.12 * L, zc, hw * 1.05, ru * 1.1, rd * 1.1),
+                 (0, -0.05 * L, zc - 0.02 * Hh, hw * 1.15, ru * 1.1, rd * 1.2), (0, y_ch - 0.1 * L, zc, hw * 1.1, ru * 1.1, rd * 1.05),
+                 (0, y_ch, zc + 0.02 * Hh, hw * 0.95, ru, rd * 0.9)], sections=20, steps=2)
+        for i in range(spec.get('lumps', 22)):   # wool lumps around the barrel (golden-angle spiral)
+            a = i * 2.399963
+            yy = y_rp + 0.1 * L + (i / float(spec.get('lumps', 22))) * (y_ch - y_rp - 0.2 * L)
+            rr = hr * spec.get('lump_r', 1.3)
+            m.ell((math.sin(a) * hw * 1.0, yy, zc + math.cos(a) * ru * 0.9), (rr, rr * 1.1, rr), seg=8, ring=6)
+    else:
+        m.sweep([(0, y_rp, zc, hw * 0.8, ru * 0.85, rd * 0.85), (0, y_rp + 0.12 * L, zc, hw * 1.02, ru * 1.0, rd * 1.1),
+                 (0, -0.05 * L, zc - 0.02 * Hh, hw * 0.86, ru * 1.0, rd * 1.2), (0, y_ch - 0.1 * L, zc, hw * 1.05, ru * 1.15, rd * 1.2),
+                 (0, y_ch, zc + 0.02 * Hh, hw * 0.95, ru * 1.05, rd * 1.0)], sections=20, steps=2)
+        for sx in (-1, 1):   # shoulder / thigh masses
+            m.ell((sx * hw * 0.72, sh_y, zc - 0.08 * Hh), (hw * 0.7, 0.15 * L, 0.24 * Hh))
+            m.ell((sx * hw * 0.8, hp_y, zc - 0.1 * Hh), (hw * 0.78, 0.18 * L, 0.3 * Hh))
+    # ---- neck + head
+    m.sweep([(0, y_ch - 0.06 * L, zc + ru * 0.4, hw * 0.8, hw * 0.8), (n0.x, n0.y, n0.z, hw * 0.62, hw * 0.62), (n1.x, n1.y, n1.z, hr * 0.9, hr * 0.9)], sections=14, steps=2, cap0=False, cap1=False)
+    hv = []
+    hv += m.ell(hc, (hr, hr * 1.05, hr * 0.95), seg=16, ring=12)
+    hv += m.ell((hc.x, hc.y + hr * 0.55 * muz, hc.z - hr * 0.25), (hr * 0.55, hr * 0.75 * muz, hr * 0.55))           # muzzle
+    hv += m.ell((hc.x, hc.y + hr * 1.1 * muz, hc.z - hr * 0.2), (hr * 0.42, hr * 0.4, hr * 0.35))                      # nose
+    hv += m.ell((hc.x, hc.y + hr * 0.4, hc.z - hr * 0.75), (hr * 0.75, hr * 0.75 * muz, hr * 0.35))                   # jaw block
+    for sx in (-1, 1):
+        hv += m.ell((hc.x + sx * hr * 0.8, hc.y - hr * 0.2, hc.z + hr * 0.2), (hr * 0.3, hr * 0.3, hr * 0.3)) if spec.get('cheek') else []
+    import bmesh
+    bmesh.ops.transform(m.bm, matrix=Matrix.Translation(hc) @ Matrix.Scale(hs, 4) @ Matrix.Translation(-hc), verts=list(set(v for v in hv)))
+    # ---- legs
+    legs = {}
+    for sx, side in ((-1, 'L'), (1, 'R')):
+        for front, pos in ((True, 'F'), (False, 'B')):
+            x = sx * hw * 0.85
+            if front:
+                piv = (x, sh_y, sh_z); knee = (x, sh_y + 0.02 * L, kn_z); foot = (x, sh_y - 0.01 * L, 0.0)
+            else:
+                piv = (x, hp_y, sh_z); knee = (x, hp_y + 0.06 * L, kn_z); foot = (x, hp_y - 0.02 * L, 0.0)
+            legs[pos + side] = (piv, knee, foot)
+            lr = 0.055 * L * bulk * spec.get('leg_r', 1.0) * (0.75 if spec.get('wool') else 1.0)
+            m.sweep([(piv[0], piv[1], piv[2] + 0.08 * Hh, lr * 1.5, lr * 1.6), (piv[0], piv[1], piv[2] - 0.02 * Hh, lr * 1.25, lr * 1.35),
+                     (knee[0], knee[1], knee[2], lr * 0.95, lr * 1.0), (foot[0], foot[1], foot[2] + 0.03, lr * 0.8, lr * 0.9)], sections=10, steps=2, cap0=False)
+            m.sweep([(foot[0], foot[1] - 0.02 * L, foot[2] + 0.05, lr * 0.85, lr * 0.9), (foot[0], foot[1] + 0.045 * L, foot[2] + 0.03, lr * 0.9, lr * 0.8), (foot[0], foot[1] + 0.07 * L, foot[2] + 0.01, 0.01, 0.01)], sections=8, steps=2)
+    body = m.obj('body', mats['vc'])
+    sculpt(body, spec.get('voxel', 0.03), smooth_iters=spec.get('smooth', 5), target=spec.get('target', 3000))
+    # ---- tail (separate thin loft, weighted by its own parameter)
+    tail_len = spec.get('tail_len', 0.3 * L)
+    t0 = (0, y_rp - 0.02 * L, zc + ru * 0.3)
+    tdir = Vector((0, -1.0, spec.get('tail_drop', 0.6))).normalized()
+    t2 = tuple(Vector(t0) + tdir * tail_len)
+    t1 = tuple(Vector(t0) + tdir * tail_len * 0.5)
+    if spec.get('tail_mesh', True):
+        tr = 0.016 * L * bulk
+        m = K.M() if False else M()
+        m.sweep([(t0[0], t0[1], t0[2], tr * 1.1, tr * 1.1), (t1[0], t1[1], t1[2], tr * 0.85, tr * 0.85), (t2[0], t2[1], t2[2], tr * 0.6, tr * 0.6)], sections=8, steps=2, cap0=False)
+        tail_ob = m.obj('tail', mats['vc'])
+    else:
+        tail_ob = None
+    # ---- bones
+    nb1 = n0 + Vector((0, math.cos(na), math.sin(na))) * nl
+    bones = [('root', (0, 0, 0), (0, 0.3, 0), None),
+             ('body', (0, -0.05 * L, zc), (0, -0.05 * L, zc + 0.3), 'root'),
+             ('neck', (n0.x, n0.y, n0.z), (nb1.x, nb1.y, nb1.z), 'body'),
+             ('head', (n1.x, n1.y, n1.z), (hc.x, hc.y, hc.z + hr * 1.5), 'neck')]
+    if spec.get('jawbone', True):
+        bones.append(('jaw', (hc.x, hc.y - hr * 0.3, hc.z - hr * 0.6), (hc.x, hc.y + hr * 1.1 * muz, hc.z - hr * 0.6), 'head'))
+    for pos, side in (('F', 'L'), ('F', 'R'), ('B', 'L'), ('B', 'R')):
+        piv, knee, foot = legs[pos + side]
+        nm = 'leg_%s%s' % (pos, side)
+        if spec.get('leg_bones', 2) == 2:
+            bones += [(nm + '_upper', piv, knee, 'body'), (nm + '_lower', knee, foot, nm + '_upper')]
+        else:
+            bones.append((nm, (piv[0], piv[1], 0.0), (piv[0], piv[1], 0.3), 'body'))
+    tb = spec.get('tail_bones', 2)
+    if tb == 2:
+        bones += [('tail_1', t0, t1, 'body'), ('tail_2', t1, t2, 'tail_1')]
+    elif tb == 1:
+        bones.append(('tail', t0, t2, 'body'))
+    hw_l = hw * 0.85
+
+    def masks(P):
+        x, y, z = P[:, 0], P[:, 1], P[:, 2]
+        ax = np.abs(x)
+        neck_dir = np.array([0, math.cos(na), math.sin(na)])
+        t = ((P - np.array(n0)) @ neck_dir) / nl
+        head = hstep(0.85, 1.1, t)
+        neck = (1 - head) * hstep(-0.25, 0.1, t)
+        out = dict(head=head, neck=neck)
+        out['jaw'] = head * hstep(hc[2] - hr * 0.35, hc[2] - hr * 0.6, z) * (y > hc[1] - hr * 0.2) if spec.get('jawbone', True) else np.zeros(len(P))
+        legsum = np.zeros(len(P))
+        for pos, side in (('F', 'L'), ('F', 'R'), ('B', 'L'), ('B', 'R')):
+            piv, knee, foot = legs[pos + side]
+            sgn = (x < 0) if side == 'L' else (x > 0)
+            lat = hstep(hw_l * 0.55, hw_l * 0.9, ax)
+            fy = hstep(piv[1] - 0.17 * L, piv[1] - 0.12 * L, y) * (1 - hstep(piv[1] + 0.12 * L, piv[1] + 0.17 * L, y))
+            leg = lat * hstep(0.78 * Hh, 0.55 * Hh, z) * fy * sgn
+            leg *= 1 - neck - head
+            out['leg_' + pos + side] = leg
+            out['lower_' + pos + side] = leg * hstep(kn_z + 0.06 * Hh, kn_z - 0.04 * Hh, z) if spec.get('leg_bones', 2) == 2 else np.zeros(len(P))
+            legsum = np.maximum(legsum, leg)
+        tail = hstep(y_rp - 0.0 * L, y_rp - 0.06 * L, -y) * hstep(0.45 * Hh, 0.6 * Hh, z)
+        out['tail'] = tail
+        out['torso'] = np.clip(1 - head - neck - legsum - tail, 0, 1)
+        return out
+    J = dict(hc=tuple(hc), hr=hr, hw=hw, zc=zc, L=L, Hh=Hh, legs=legs, n0=tuple(n0), n1=tuple(n1), y_rp=y_rp, y_ch=y_ch, sh_y=sh_y, hp_y=hp_y, kn_z=kn_z, ru=ru, rd=rd, t0=t0, t2=t2, tdir=tuple(tdir), tail_len=tail_len, bulk=bulk)
+    objs = [(body, None, 'body')] + ([(tail_ob, None, 'tail')] if tail_ob else [])
+    return dict(objs=objs, bones=bones, masks=masks, J=J)
+
+
+def quadruped_weights(objs, masks, leg_bones=2, J=None):
+    """skin weights for a quadruped: the body blob from its masks, the tail object by its own parameter."""
+    ob = objs[0][0]
+    def w(P):
+        mm = masks(P)
+        out = {'body': np.maximum(mm['torso'], mm['tail'] * 0.3), 'neck': mm['neck'], 'head': mm['head'] * (1 - mm['jaw'])}
+        if mm['jaw'].max() > 0:
+            out['jaw'] = mm['jaw']
+        for pos, side in (('F', 'L'), ('F', 'R'), ('B', 'L'), ('B', 'R')):
+            nm = 'leg_' + pos + side
+            if leg_bones == 2:
+                up = mm[nm] * (1 - mm['lower_' + pos + side] / np.maximum(mm[nm], 1e-6))
+                out[nm + '_upper'] = up
+                out[nm + '_lower'] = mm['lower_' + pos + side]
+            else:
+                out[nm] = mm[nm]
+        return out
+    weight(ob, w)
+    if J and len(objs) > 1 and objs[1][2] == 'tail':
+        t0 = np.array(J['t0']); td = np.array(J['tdir'])
+        def wt(P):
+            t = ((P - t0) @ td) / J['tail_len']
+            if leg_bones == 2 and J.get('tail_bones', 2) == 2:
+                return {'tail_1': 1 - hstep(0.42, 0.58, t), 'tail_2': hstep(0.42, 0.58, t)}
+            return {'tail': np.ones(len(P))}
+        weight(objs[1][0], wt)
