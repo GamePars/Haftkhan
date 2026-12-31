@@ -1,12 +1,13 @@
 import { Game } from './game/game.js';
 import { UI } from './ui/ui.js';
 import { HUD } from './ui/hud.js';
+import { Notify } from './ui/notify.js';
 
 // boot
 const boot = () => {
   try {
     const game = new Game();
-    window.game = game; window.UI = UI; window.HUD = HUD;
+    window.game = game; window.UI = UI; window.HUD = HUD; window.Notify = Notify;
     // helpers for automated visual tests / debugging (not part of gameplay)
     window.hk = {
       start: (mode = 'campaign', khan = 0) => game.startRun(mode, khan),

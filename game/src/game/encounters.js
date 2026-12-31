@@ -25,7 +25,8 @@ export const DIRECTORS = {
         g.animateActor('lion', dt, st);
         if (!enc.warned && enc.next <= 0.9 + warn) {
           enc.warned = true; enc.attackLane = rnd(g, 3);
-          g.toast('رخش هشدار می‌دهد: شیر از مسیر ' + LANE_NAME[enc.attackLane] + ' می‌تازد!'); g.rakhshReact('warn');
+          g.telegraph([enc.attackLane], null, 1.6 + warn, 'lion');
+          g.coachOnce('trial_lion', { gesture: 'sides', title: 'رخش هشدار می‌دهد', sub: 'مسیرِ نشانه‌دار را خالی بگذار' }, 2.6, 1.4);
           g.platform.event('boss_warning', { zone: 0, lane: enc.attackLane });
         }
         if (enc.next <= 0 && !enc.charging) {
@@ -42,7 +43,7 @@ export const DIRECTORS = {
         if (!enc.extra.pounce && enc.next <= 0) {
           enc.extra.pounce = g.spawnObstacle('pounce', g.lane, -34, { zone: 0, bossAttack: true, timed: 'aid', vz: 2 });
           a.group.visible = false; g.audio.play('roar');
-          g.toast('شیر به رخش می‌جهد — هنگام نزدیک‌شدن، یاری‌اش کن!');
+          g.coachOnce('trial_aid', { gesture: 'tap', title: 'شیر به رخش می‌جهد', sub: 'چون «یاری رخش!» روشن شد، لمس کن' }, 2.8, 1.4);
         }
         enc.next -= 0; // pounce timing is handled by the timed-slot logic in game.js
       }
@@ -89,7 +90,7 @@ export const DIRECTORS = {
           enc.charging = true; enc.next = fast ? 1.0 : 1.5; enc.lane = rnd(g, 3); enc.warned = false;
         }
       } else {
-        if (!enc.warned && enc.next <= (fast ? 1.0 : 1.4)) { enc.warned = true; g.toast('اژدها آتش را به مسیر ' + LANE_NAME[enc.lane] + ' می‌دمد؛ بگریز!' + (ph === 'counter' ? ' پس از عبور، ضدحمله کن.' : '')); g.rakhshReact('warn'); g.audio.play('magic'); }
+        if (!enc.warned && enc.next <= (fast ? 1.0 : 1.4)) { enc.warned = true; g.telegraph([enc.lane], null, 1.5, 'fire'); g.audio.play('magic'); if (ph === 'counter') g.coachOnce('trial_counter', { gesture: 'tap', title: 'پس از گذرِ پاک', sub: 'چون «اکنون بزن!» روشن شد، فوراً لمس کن' }, 2.8, 1.4); else g.coachOnce('trial_fire', { gesture: 'sides', title: 'اژدها آتش می‌دمد', sub: 'از مسیرِ سرخ‌شده بیرون برو' }, 2.6, 1.4); }
         if (enc.next <= 0) {
           enc.charging = false; enc.next = (ph === 'counter' ? 2.6 : 2.0) + g.random() * 0.6;
           g.spawnObstacle('fire', enc.lane, -30, { zone: 2, bossAttack: true, challengeEvent: 'clean_evasion', wave: enc.extra.wave = (enc.extra.wave || 0) + 1 });
@@ -106,7 +107,7 @@ export const DIRECTORS = {
     onTap(g, enc) {
       if (phaseOf(enc) !== 'counter') return false;
       if (!consumeWindow(enc, 'counter')) return false;
-      g.hideWindowPrompt(); g.audio.play('win'); g.platform.haptic(18); g.toast('ضدحملهٔ دقیق!'); g.rakhshReact('strike');
+      g.hideWindowPrompt(); g.audio.play('win'); g.platform.haptic(18); g.rakhshReact('strike');
       g.progressBoss('clean_counter'); g.actor('dragon').hitT = 0.35;
       return true;
     },
@@ -115,7 +116,7 @@ export const DIRECTORS = {
 
   // ---------------------------------------------------------------- خان چهارم — زنِ جادو
   witch: {
-    start(g, enc) { const a = g.actor('witch'); a.group.visible = true; a.group.position.set(6.2, 0, -13); a.group.rotation.set(0, -Math.PI / 2, 0); enc.next = 1.3; enc.extra.revealCd = 0; enc.extra.waveOpen = false; },
+    start(g, enc) { const a = g.actor('witch'); a.group.visible = true; a.group.position.set(6.2, 0, -13); a.group.rotation.set(0, -Math.PI / 2, 0); enc.next = 1.3; enc.extra.revealCd = 0; enc.extra.waveOpen = false; g.coachOnce('trial_witch', { gesture: 'tap', title: 'توهم از واقعی', sub: 'لمس کن تا نامِ یزدان توهم را آشکار کند' }, 2.8, 1.4); },
     update(g, enc, dt) {
       const a = g.actor('witch'), ph = phaseOf(enc);
       g.animateActor('witch', dt, { cast: enc.charging, revealed: ph === 'revealed' });
@@ -140,9 +141,9 @@ export const DIRECTORS = {
       if (!slot.hitPlayer && phaseOf(enc)) g.progressBoss('true_illusion', slot);
     },
     onTap(g, enc) {
-      if ((enc.extra.revealCd || 0) > 0) { g.toast('نور یزدان هنوز فراهم نیست'); return false; }
+      if ((enc.extra.revealCd || 0) > 0) return false; // the HUD ability ring shows the cooldown
       enc.extra.revealCd = 4; g.revealReal(); g.audio.play('reveal'); g.platform.event('rakhsh_skill_use', { skill: 'reveal' });
-      g.toast('به نامِ یزدان — توهم آشکار شد!'); return true;
+      g.coachOnce('trial_reveal', { gesture: 'tap', title: 'نامِ یزدان', sub: 'توهم می‌گریزد — واقعی روشن می‌شود' }, 2.6, 1.4); return true;
     },
     cleanup(g) { g.actor('witch').group.visible = false; },
   },
@@ -163,14 +164,14 @@ export const DIRECTORS = {
       } else if (ph === 'capture') {
         a.group.position.z += (-9 - a.group.position.z) * Math.min(1, dt * 2); // Olad rides close enough to be caught
         if (!(enc.windows.capture > 0)) {
-          if (enc.next <= 0) { enc.next = 2.6; openWindow(enc, 'capture', 1.1 + g.effects.windowBonus); g.showWindowPrompt('capture'); g.toast('اکنون لمس کن تا کمندِ رستم را بیندازی!'); }
+          if (enc.next <= 0) { enc.next = 2.6; openWindow(enc, 'capture', 1.1 + g.effects.windowBonus); g.showWindowPrompt('capture'); g.coachOnce('trial_capture', { gesture: 'tap', title: 'کمندِ رستم', sub: 'چون «کمند!» روشن شد، لمس کن' }, 2.6, 1.4); }
         }
       }
     },
     onPass(g, enc, slot) { if (slot.challengeEvent === 'lasso_evaded' && phaseOf(enc) === 'lasso') g.progressBoss('lasso_evaded', slot); },
     onTap(g, enc) {
       if (phaseOf(enc) !== 'capture' || !consumeWindow(enc, 'capture')) return false;
-      g.hideWindowPrompt(); g.audio.play('whoosh'); g.platform.haptic(18); g.ropeT = 0.6; g.progressBoss('lasso_capture'); g.toast('اولاد به کمند درآمد!'); return true;
+      g.hideWindowPrompt(); g.audio.play('whoosh'); g.platform.haptic(18); g.ropeT = 0.6; g.progressBoss('lasso_capture'); return true;
     },
     cleanup(g) { g.actor('olad').group.visible = false; },
   },
@@ -186,12 +187,14 @@ export const DIRECTORS = {
       const wave = enc.extra.wave = (enc.extra.wave || 0) + 1;
       if (ph === 'army') {
         const open = rnd(g, 3); const lanes = [0, 1, 2].filter((l) => l !== open);
-        g.toast('سپاه از مسیر ' + LANE_NAME[lanes[0]] + ' و ' + LANE_NAME[lanes[1]] + ' می‌تازد — راه آزاد: ' + LANE_NAME[open]); g.rakhshReact('warn'); g.audio.play('roar');
+        g.telegraph(lanes, open, 2.2, 'army'); g.audio.play('roar');
+        g.coachOnce('trial_army', { gesture: 'sides', title: 'سپاه می‌تازد', sub: 'به مسیرِ فیروزه‌ای برو' }, 2.6, 1.4);
         for (const l of lanes) g.spawnObstacle('charger', l, -38, { model: 'soldier', vz: 12, zone: 5, bossAttack: true, challengeEvent: 'clean_charge', wave });
         enc.charging = true; enc.chargeT = 1.2; a.group.visible = false;
       } else if (ph === 'duel') {
         const lane = rnd(g, 3);
-        g.toast('ارژنگ از مسیر ' + LANE_NAME[lane] + ' یورش می‌آورد! پس از گذر، در خستگی‌اش بزن.'); g.audio.play('roar');
+        g.telegraph([lane], null, 1.6, 'army'); g.audio.play('roar');
+        g.coachOnce('trial_duel', { gesture: 'sides', title: 'یورشِ ارژنگ', sub: 'از مسیرش بیرون برو؛ پس از گذرِ او بزن' }, 2.6, 1.4);
         g.spawnObstacle('charger', lane, -36, { model: 'arjang', vz: 13, zone: 5, bossAttack: true, challengeEvent: 'clean_charge', wave });
         enc.charging = true; enc.chargeT = 1.2; a.group.visible = false;
       }
@@ -200,12 +203,12 @@ export const DIRECTORS = {
     onPass(g, enc, slot) {
       if (slot.challengeEvent !== 'clean_charge' || enc.extra.countedWave === slot.wave) return;
       enc.extra.countedWave = slot.wave;
-      if (phaseOf(enc) === 'duel') { if (openWindow(enc, 'counter', 1.2 + g.effects.windowBonus)) { g.showWindowPrompt('counter'); g.toast('ارژنگ خسته شد — اکنون بزن!'); } }
+      if (phaseOf(enc) === 'duel') { if (openWindow(enc, 'counter', 1.2 + g.effects.windowBonus)) g.showWindowPrompt('counter'); }
       else g.progressBoss('clean_charge', slot);
     },
     onTap(g, enc) {
       if (phaseOf(enc) !== 'duel' || !consumeWindow(enc, 'counter')) return false;
-      g.hideWindowPrompt(); g.audio.play('smash'); g.platform.haptic(20); g.toast('ضربه به ارژنگ!'); g.rakhshReact('strike'); g.progressBoss('fatigue_strike'); return true;
+      g.hideWindowPrompt(); g.audio.play('smash'); g.platform.haptic(20); g.rakhshReact('strike'); g.progressBoss('fatigue_strike'); return true;
     },
     cleanup(g) { g.actor('arjang').group.visible = true; },
   },
@@ -218,14 +221,15 @@ export const DIRECTORS = {
       if (ph === 'cave') {
         if (enc.next <= 0) {
           enc.next = 1.5 + g.random() * 0.5; const lane = rnd(g, 3);
-          g.toast('سنگ از سقف! مسیر ' + LANE_NAME[lane]); g.rakhshReact('warn'); g.audio.play('whoosh');
+          g.telegraph([lane], null, 1.5, 'boulder'); g.audio.play('whoosh');
+          g.coachOnce('trial_cave', { gesture: 'sides', title: 'سنگ از سقف!', sub: 'از مسیرِ نشانه‌دار بیرون برو' }, 2.6, 1.4);
           g.spawnObstacle('boulder', lane, -40, { zone: 6, vz: 6, bossAttack: true, challengeEvent: 'clean_evasion', wave: enc.extra.wave = (enc.extra.wave || 0) + 1 });
           enc.attacks = (enc.attacks || 0) + 1;
         }
       } else if (ph === 'guard') {
         if (enc.next <= 0) {
           enc.next = 2.2 + g.random() * 0.5; const open = rnd(g, 3); const lanes = [0, 1, 2].filter((l) => l !== open);
-          g.toast('دیو راه را بست — از مسیر ' + LANE_NAME[open] + ' بگذر'); g.audio.play('roar');
+          g.telegraph(lanes, open, 3.2, 'wall'); g.audio.play('roar');
           for (const l of lanes) g.spawnObstacle('wall', l, -84, { zone: 6, len: 7, bossAttack: true, challengeEvent: 'clean_evasion', wave: enc.extra.wave = (enc.extra.wave || 0) + 1 }); // ~3 s of warning: enough to cross two lanes
           enc.attacks = (enc.attacks || 0) + 1;
         }
@@ -234,7 +238,7 @@ export const DIRECTORS = {
         const maceOnRoad = g.pus.some((p) => p.active && p.type === 'mace');
         if (!enc.extra.target && !g.finalePending) {
           if (g.invT > 0) { g.finalePending = true; enc.extra.target = g.spawnObstacle('finale', g.lane, -28, { zone: 6, bossAttack: true, timed: 'finale', vz: -g.speed * 0.5 }); g.divMode = 'near'; }
-          else if (!maceOnRoad) { enc.extra.finaleT -= dt; if (enc.extra.finaleT <= 0) { enc.extra.finaleT = 1.6; g.spawnPowerup('mace', g.lane, -34); if (!enc.extra.hinted) { enc.extra.hinted = true; g.toast('گرز گاوسر! بگیر و ضربهٔ نهایی را اجرا کن.'); } } }
+          else if (!maceOnRoad) { enc.extra.finaleT -= dt; if (enc.extra.finaleT <= 0) { enc.extra.finaleT = 1.6; g.spawnPowerup('mace', g.lane, -34); if (!enc.extra.hinted) { enc.extra.hinted = true; g.coachOnce('trial_mace', { gesture: 'sides', title: 'گرز گاوسر!', sub: 'آن را بگیر و ضربهٔ نهایی را بزن' }, 2.8, 1.4); } } }
         }
       }
     },

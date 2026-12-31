@@ -1,44 +1,44 @@
-// In-run HUD: score, khan progress, trial bar, heat bar, combo, prompts, power-ups, banners, toasts.
-// The HUD owns its DOM (built here, mounted into #hud) so index.html stays a screens-only document.
+// In-run HUD chrome: score, khan pips, trial strip, heat bar, combo ring, power-up chips, pause/sound.
+// Transient messaging (banners, prompts, coach cards, lane cues) lives in notify.js.
 import { faNum, faSplit } from '../core/util.js';
 import './hud.css';
 
-const PW_META = {
-  feather: { name: 'پر سیمرغ', icon: '<svg class="pw-icon" viewBox="0 0 24 24"><path d="M12 2c3 2 5 6 5 10 0 4-2 7-5 9-3-2-5-5-5-9 0-4 2-8 5-10z" fill="#ffc93c" stroke="#ff8c00" stroke-width="1.2"/><path d="M12 4v16" stroke="#fff1b5" stroke-width="1.2"/></svg>' },
-  mace: { name: 'گرز گاوسر', icon: '<svg class="pw-icon" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.5" fill="#d9dde5" stroke="#6a7080" stroke-width="1.2"/><path d="M8 4l-3-2M16 4l3-2" stroke="#6a7080" stroke-width="1.6" stroke-linecap="round"/><path d="M12 11v11" stroke="#7a4a22" stroke-width="2" stroke-linecap="round"/></svg>' },
-  cup: { name: 'جام جم', icon: '<svg class="pw-icon" viewBox="0 0 24 24"><path d="M5 3h14c0 5-2.5 8-7 8s-7-3-7-8z" fill="#f0c24c" stroke="#9a6a12" stroke-width="1.2"/><path d="M12 11v6M8 21h8M9 17h6" stroke="#9a6a12" stroke-width="1.6" stroke-linecap="round"/></svg>' },
+const PW = {
+  feather: { name: 'پر سیمرغ', svg: '<svg viewBox="0 0 24 24"><path d="M12 2.5c3 2 5 6 5 10 0 4-2 7-5 9-3-2-5-5-5-9 0-4 2-8 5-10z" fill="#ffc93c" stroke="#ff8c00" stroke-width="1.2"/><path d="M12 4.5v15" stroke="#fff1b5" stroke-width="1.2"/></svg>' },
+  mace: { name: 'گرز گاوسر', svg: '<svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.6" fill="#e9edf3" stroke="#6a7080" stroke-width="1.2"/><path d="M8.5 4.2l-3-2M15.5 4.2l3-2M12 11.5V22" stroke="#6a7080" stroke-width="2" stroke-linecap="round"/></svg>' },
+  cup: { name: 'جام جم', svg: '<svg viewBox="0 0 24 24"><path d="M5 3h14c0 5-2.5 8.5-7 8.5S5 8 5 3z" fill="#f0c24c" stroke="#9a6a12" stroke-width="1.2"/><path d="M12 11.5V17M8 21h8" stroke="#9a6a12" stroke-width="2" stroke-linecap="round"/></svg>' },
 };
+const COIN = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2" fill="#e8b84a" stroke="#a9781a" stroke-width="1.6"/><path d="M12 5.6l1.6 3.4 3.6.8-2.6 2.6.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.6 3.6-.8z" fill="#a9781a"/></svg>';
+const SUN = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></g></svg>';
+const KHAN_ORD = ['اول', 'دوم', 'سوم', 'چهارم', 'پنجم', 'ششم', 'هفتم'];
+const RING = '<svg viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="44"/><circle class="pg" cx="50" cy="50" r="44"/></svg>';
+const L = 2 * Math.PI * 44;
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const TEMPLATE = `
-    <div id="score-box">
-      <div id="score">۰</div>
-      <div id="substats">
-        <span class="stat"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e9b949" stroke="#9a6a12" stroke-width="1.5"/><path d="M12 5l1.8 3.6 4-.9-2.2 3.3 2.2 3.3-4-.9L12 19l-1.8-3.6-4 .9 2.2-3.3L6.2 9.7l4 .9z" fill="#9a6a12"/></svg><span id="coins">۰</span></span>
-        <span class="stat" id="dist">۰ متر</span>
-      </div>
+  <div class="hud-scrim hud-scrim-top"></div><div class="hud-scrim hud-scrim-bottom"></div>
+  <div id="hud-top">
+    <div id="hud-start"><div id="khan-chip"><div class="khan-line"><span id="khan-num"></span><span id="khan-name"></span></div><div id="khan-pips"></div></div></div>
+    <div id="hud-center"><div id="score">۰</div><div id="hud-stats"><span class="hpill"><i>${COIN}</i><b id="coins">۰</b></span><span class="hpill"><b id="dist">۰</b><small>متر</small></span></div></div>
+    <div id="hud-end">
+      <button id="btn-pause" class="hbtn" aria-label="توقف"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1.3"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.3"/></svg></button>
+      <button id="btn-sound" class="hbtn" aria-label="صدا"><svg viewBox="0 0 24 24"><path id="sound-path"/></svg></button>
     </div>
-    <div id="khan-chip"><span id="khan-num">خان اول</span><span id="khan-name">شیر</span><div class="khan-bar"><div id="khan-fill"></div></div></div>
-    <div id="top-buttons">
-      <button id="btn-sound" class="icon-btn" aria-label="صدا"><svg viewBox="0 0 24 24"><path id="sound-path" d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z" fill="currentColor"/></svg></button>
-      <button id="btn-pause" class="icon-btn" aria-label="توقف"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg></button>
-    </div>
-    <div id="boss-bar" class="hidden"><div id="boss-head"><span id="boss-name"></span><span id="boss-phase"></span></div><div class="boss-track"><div id="boss-fill"></div></div><div class="boss-timer"><div id="boss-timer"></div></div></div>
-    <div id="thirst-bar" class="hidden"><div class="thirst-head"><span>☀ گرما</span><span id="thirst-label">سیراب</span></div><div class="thirst-track"><div id="thirst-fill"></div></div></div>
-    <div id="combo-display" class="hidden" aria-live="polite"></div>
-    <div id="window-prompt" class="hidden"><b>اکنون!</b><span>لمس کن یا F</span></div>
-    <div id="lane-hints"><i data-lane="0"></i><i data-lane="1"></i><i data-lane="2"></i></div>
-    <div id="powerups"></div>
-    <div id="banner"></div>
-    <div id="toasts"></div>
-    <div id="vignette"></div>
-    <div id="flash"></div>
-    <div id="hints">
-      <span class="key-only"><kbd>→</kbd><kbd>←</kbd> جابه‌جایی</span>
-      <span class="key-only"><kbd>↑</kbd> پرش</span>
-      <span class="key-only"><kbd>↓</kbd> خم شدن</span>
-      <span class="key-only"><kbd>F</kbd> کنش آزمون / ضربه</span>
-      <span class="touch-only">انگشت را بکشید: چپ / راست / بالا (پرش) / پایین (خم شدن) — لمس: کنش آزمون</span>
-    </div>`;
+  </div>
+  <div id="trial" class="hidden"><div id="trial-body"><div id="trial-text"><b id="boss-name"></b><span id="boss-phase"></span></div><div id="trial-pips"></div></div><div class="ring">${RING}</div></div>
+  <div id="heat" class="hidden"><i>${SUN}</i><div class="heat-track"><div id="heat-fill"></div></div><span id="heat-label"></span></div>
+  <div id="combo" class="hidden">${RING}<b id="combo-x"></b><span id="combo-n"></span></div>
+  <div id="powerups"></div>
+  <div id="hints">
+    <span class="key-only"><kbd>→</kbd><kbd>←</kbd> جابه‌جایی</span>
+    <span class="key-only"><kbd>↑</kbd> پرش</span>
+    <span class="key-only"><kbd>↓</kbd> خم شدن</span>
+    <span class="key-only"><kbd>F</kbd> کنش آزمون</span>
+    <span class="touch-only">↑ پرش</span>
+    <span class="touch-only">↓ خم شدن</span>
+    <span class="touch-only">→ ← جابه‌جایی</span>
+    <span class="touch-only">لمس · کنش آزمون</span>
+  </div>`;
 
 export const HUD = {
   el: {},
@@ -46,7 +46,7 @@ export const HUD = {
     this.game = game;
     const root = document.getElementById('hud');
     root.innerHTML = TEMPLATE;
-    ['score', 'coins', 'dist', 'khan-num', 'khan-name', 'khan-fill', 'powerups', 'banner', 'toasts', 'vignette', 'flash', 'hints', 'boss-bar', 'boss-name', 'boss-phase', 'boss-fill', 'boss-timer', 'thirst-bar', 'thirst-fill', 'thirst-label', 'combo-display', 'window-prompt', 'lane-hints', 'btn-pause', 'btn-sound', 'sound-path']
+    ['score', 'coins', 'dist', 'khan-num', 'khan-name', 'khan-pips', 'khan-chip', 'powerups', 'hints', 'trial', 'boss-name', 'boss-phase', 'trial-pips', 'heat', 'heat-fill', 'heat-label', 'combo', 'combo-x', 'combo-n', 'btn-pause', 'btn-sound', 'sound-path']
       .forEach((id) => { this.el[id] = document.getElementById(id); });
     this.el.hud = root;
     this._last = {};
@@ -56,80 +56,88 @@ export const HUD = {
     this.soundIcon();
   },
   setVisible(v) { this.el.hud.classList.toggle('hidden', !v); },
+  hasHeat(v) { this.el.hud.classList.toggle('has-heat', v); },
+  /** tap-cooldown ring for a trial ability (witch: «نامِ یزدان»); o = null hides */
+  ability(o) {
+    let el = document.getElementById('hud-ability');
+    if (!el) { el = document.createElement('div'); el.id = 'hud-ability'; el.innerHTML = '<div class="ab-disc">' + RING + '<i>' + SUN + '</i></div><span></span>'; this.el.hud.appendChild(el); }
+    if (!o) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden'); el.classList.toggle('ready', !!o.ready);
+    el.querySelector('span').textContent = o.name || '';
+    const c = el.querySelector('.pg'); c.style.strokeDasharray = L.toFixed(1); c.style.strokeDashoffset = (L * (1 - clamp01(o.frac))).toFixed(1);
+  },
   hintsFade(on) { this.el.hints.classList.toggle('fade', !!on); },
   soundIcon() {
-    const m = this.game.audio.muted;
-    this.el['sound-path'].setAttribute('d', m ? 'M4 9v6h4l5 4V5L8 9H4zm12 .5l4 4m0-4l-4 4' : 'M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zm-2.5-8v2a6 6 0 0 1 0 12v2a8 8 0 0 0 0-16z');
-    this.el['sound-path'].setAttribute('fill', m ? 'none' : 'currentColor');
-    this.el['sound-path'].setAttribute('stroke', m ? 'currentColor' : 'none');
-    this.el['sound-path'].setAttribute('stroke-width', '2');
+    const m = this.game.audio.muted, p = this.el['sound-path'];
+    p.setAttribute('d', m ? 'M4 9v6h4l5 4V5L8 9H4zm12 .5l4 4m0-4l-4 4' : 'M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zm-2.5-8v2a6 6 0 0 1 0 12v2a8 8 0 0 0 0-16z');
+    p.setAttribute('fill', m ? 'none' : 'currentColor'); p.setAttribute('stroke', m ? 'currentColor' : 'none'); p.setAttribute('stroke-width', '2');
   },
   set(id, text) { if (this._last[id] !== text) { this._last[id] = text; this.el[id].textContent = text; } },
-  combo(state) {
-    const el = this.el['combo-display'];
-    if (!el) return;
-    if (!state || state.count < 2 || state.timer <= 0) { el.classList.add('hidden'); return; }
-    const key = state.multiplier + ':' + state.count;
-    if (this._comboKey === key && !el.classList.contains('hidden')) return;
-    this._comboKey = key;
-    el.classList.remove('hidden');
-    el.innerHTML = '<b>کمبو ×' + faNum(state.multiplier) + '</b><span>' + faNum(state.count) + ' حرکت دقیق</span>';
-  },
+
+  /** o: { score, coins, dist, khanNum, khanName, khanFrac, khan (index), cleared (bool[7]) } */
   hud(o) {
     this.set('score', faSplit(o.score));
     this.set('coins', faNum(o.coins));
-    this.set('dist', faSplit(o.dist) + ' متر');
+    this.set('dist', faSplit(o.dist));
     this.set('khan-num', o.khanNum);
     this.set('khan-name', o.khanName);
-    const w = Math.round(o.khanFrac * 100) + '%';
-    if (this._khanW !== w) { this._khanW = w; this.el['khan-fill'].style.width = w; }
+    const key = (o.cleared ? o.cleared.map((c) => (c ? 1 : 0)).join('') : '') + ':' + o.khan;
+    if (this._pipsKey !== key) {
+      this._pipsKey = key;
+      this.el['khan-pips'].innerHTML = KHAN_ORD.map((_, i) => '<i class="' + (o.cleared && o.cleared[i] ? 'done' : i === o.khan ? 'now' : '') + '"></i>').join('');
+    }
+    this.el['khan-chip'].style.setProperty('--frac', Math.round((o.khanFrac ?? 0) * 100) + '%');
   },
-  banner(khan, name, lore) {
-    const b = this.el.banner;
-    b.innerHTML = '<div class="b-khan">' + esc(khan) + '</div><div class="b-name">' + esc(name) + '</div>' + (lore ? '<div class="b-lore">' + esc(lore) + '</div>' : '');
-    b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+
+  /** combo ring: state.count ≥ 2 while the timer runs */
+  combo(state, windowSec = 2.35) {
+    const el = this.el.combo;
+    if (!state || state.count < 2 || state.timer <= 0) { el.classList.add('hidden'); this._comboKey = ''; return; }
+    const key = state.multiplier + ':' + state.count;
+    if (this._comboKey !== key) {
+      this._comboKey = key; el.classList.remove('hidden');
+      this.el['combo-x'].textContent = '×' + faNum(state.multiplier);
+      this.el['combo-n'].textContent = faNum(state.count) + ' حرکت دقیق';
+      el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    }
+    const c = el.querySelector('.pg'); c.style.strokeDasharray = L.toFixed(1); c.style.strokeDashoffset = (L * (1 - Math.min(1, state.timer / windowSec))).toFixed(1);
   },
-  toast(text) {
-    const d = document.createElement('div'); d.className = 'toast'; d.textContent = text;
-    this.el.toasts.appendChild(d);
-    setTimeout(() => d.remove(), 2500);
-    while (this.el.toasts.children.length > 3) this.el.toasts.firstChild.remove();
-  },
-  hit() { const v = this.el.vignette; v.classList.add('hit'); clearTimeout(this._vt); this._vt = setTimeout(() => v.classList.remove('hit'), 350); },
-  flash() { const f = this.el.flash; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); },
-  powerups(list) {
-    const key = list.map((p) => p.type + ':' + Math.round(p.frac * 20)).join('|');
-    if (key === this._pwKey) return;
-    this._pwKey = key;
-    this.el.powerups.innerHTML = list.map((p) => '<div class="pw">' + PW_META[p.type].icon + '<div class="pw-body"><div class="pw-name">' + PW_META[p.type].name + '</div><div class="pw-bar"><div class="pw-fill" style="transform:scaleX(' + p.frac.toFixed(2) + ')"></div></div></div></div>').join('');
-  },
-  /** Trial bar: objective label, phase x/y, phase progress and the remaining time. */
-  bossBar(b, game) {
+
+  /** trial strip: objective, phase, phase pips, remaining time ring */
+  bossBar(b) {
     const el = this.el;
-    if (!b) { if (!el['boss-bar'].classList.contains('hidden')) el['boss-bar'].classList.add('hidden'); this._bossKey = ''; return; }
-    el['boss-bar'].classList.remove('hidden');
+    if (!b) { if (!el.trial.classList.contains('hidden')) { el.trial.classList.add('hidden'); this._bossKey = ''; } this.ability(null); return; }
+    el.trial.classList.remove('hidden');
+    el.trial.dataset.zone = b.zone;
     const phase = b.def.phases[b.phaseIndex];
     const key = b.zone + ':' + b.phaseIndex + ':' + b.progress;
     if (this._bossKey !== key) {
       this._bossKey = key;
       el['boss-name'].textContent = phase.label;
-      el['boss-phase'].textContent = 'فاز ' + faNum(b.phaseIndex + 1) + '/' + faNum(b.def.phases.length) + (phase.required > 1 ? ' · ' + faNum(b.progress) + '/' + faNum(phase.required) : '');
-      el['boss-fill'].style.width = Math.round((b.progress / Math.max(1, phase.required)) * 100) + '%';
+      el['boss-phase'].textContent = faNum(b.phaseIndex + 1) + ' از ' + faNum(b.def.phases.length);
+      el['trial-pips'].innerHTML = phase.required > 1 && phase.required <= 8 ? Array.from({ length: phase.required }, (_, i) => '<i class="' + (i < b.progress ? 'on' : '') + '"></i>').join('') : '';
+      el['trial-pips'].classList.toggle('hidden', !(phase.required > 1 && phase.required <= 8));
     }
-    el['boss-timer'].style.width = Math.round(Math.max(0, b.timeLeft) / b.timeLimit * 100) + '%';
+    const c = el.trial.querySelector('.pg'); c.style.strokeDasharray = L.toFixed(1);
+    c.style.strokeDashoffset = (L * (1 - Math.max(0, b.timeLeft) / b.timeLimit)).toFixed(1);
+    el.trial.classList.toggle('urgent', b.timeLeft / b.timeLimit < 0.25);
   },
-  /** Heat bar of the second khan (null hides). */
+
+  /** heat bar of the second khan (null hides) */
   thirst(v) {
-    const el = this.el['thirst-bar'];
-    if (v === null || v === undefined) { el.classList.add('hidden'); return; }
+    const el = this.el.heat;
+    if (v === null || v === undefined) { el.classList.add('hidden'); this._thirst = undefined; return; }
     el.classList.remove('hidden');
-    const w = Math.round(v) + '%';
-    if (this._thirstW !== w) { this._thirstW = w; this.el['thirst-fill'].style.width = w; }
-    this.el['thirst-label'].textContent = v > 60 ? 'سیراب' : v > 30 ? 'تشنه' : 'در آستانهٔ بی‌آبی!';
+    const w = Math.round(v);
+    if (this._thirst !== w) { this._thirst = w; this.el['heat-fill'].style.width = w + '%'; this.el['heat-label'].textContent = v > 60 ? 'سیراب' : v > 30 ? 'تشنه' : 'در آستانهٔ بی‌آبی'; }
     el.classList.toggle('danger', v <= 30);
   },
-  windowPrompt(kind) { const el = this.el['window-prompt']; if (!kind) { el.classList.add('hidden'); return; } el.querySelector('span').textContent = { counter: 'ضدحمله — لمس کن یا F', finale: 'ضربهٔ نهایی — لمس کن یا F', aid: 'یاری رخش — لمس کن یا F', capture: 'پرتاب کمند — لمس کن یا F' }[kind] || 'لمس کن یا F'; el.classList.remove('hidden'); },
-  laneHint(lane) { const i = this.el['lane-hints'].querySelector('i[data-lane="' + lane + '"]'); if (!i) return; this.el['lane-hints'].querySelectorAll('i').forEach((x) => x.classList.remove('on')); void i.offsetWidth; i.classList.add('on'); },
-};
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  /** list: [{ type: 'feather'|'mace'|'cup', frac }] */
+  powerups(list) {
+    const key = list.map((p) => p.type + ':' + Math.round(p.frac * 20)).join('|');
+    if (key === this._pwKey) return;
+    this._pwKey = key;
+    this.el.powerups.innerHTML = list.map((p) => '<div class="pw" style="--f:' + p.frac.toFixed(2) + '"><div class="pw-disc">' + PW[p.type].svg + '</div><span>' + PW[p.type].name + '</span></div>').join('');
+  },
+};

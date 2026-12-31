@@ -1,0 +1,6 @@
+/* Fonts (OFL, bundled, subset to Persian + Latin). Single source of @font-face for the whole game. */
+@font-face { font-family: "Lalezar"; src: url("./../assets/fonts/Lalezar.woff2") format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Estedad"; src: url("./../assets/fonts/Estedad.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Vazirmatn"; src: url("./../assets/fonts/Vazirmatn-Variable.woff2") format("woff2-variations"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Markazi"; src: url("./../assets/fonts/Markazi.woff2") format("woff2"); font-weight: 400 700; font-display: block; }
+@font-face { font-family: "Nastaliq"; src: url("./../assets/fonts/Nastaliq.woff2") format("woff2"); font-weight: 400 700; font-display: block; }
