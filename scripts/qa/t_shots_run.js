@@ -8,7 +8,7 @@
       // bisect: which object breaks the frame?
       const culprits = [];
       for (const child of G.scene.children) { const v = child.visible; child.visible = false; let bad = false; try { G.renderer.render(G.scene, G.camera); } catch (e2) { bad = true; } child.visible = v; if (!bad) { const info = { type: child.type, name: child.name, mats: [] }; child.traverse((o) => { if ((o.isMesh || o.isSprite) && o.material) info.mats.push(o.material.type + ':' + (o.material.map ? 'map' : 'nomap') + ':' + o.material.blending); }); culprits.push(info); } }
-      debug.push({ name, error: String(e.message).slice(0, 120), culprits, state: G.state, boss: G.boss && G.boss.id, slots: G.slots.filter((s) => s.active).map((s) => s.kind + '@' + s.z.toFixed(0)) });
+      debug.push({ name, error: String(e.stack || e.message).split('\n').slice(0, 7).join(' | ').slice(0, 900), culprits, state: G.state, boss: G.boss && G.boss.id, slots: G.slots.filter((s) => s.active).map((s) => s.kind + '@' + s.z.toFixed(0)) });
     }
     await wait(60); await window.__snap(name); shots.push(name);
   };
