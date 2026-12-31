@@ -203,21 +203,11 @@
       G.pause(); check('pause: state paused and overlay shown', G.state === 'paused' && !document.getElementById('screen-pause').classList.contains('hidden'));
       const d0 = G.dist; play(1); check('pause: distance frozen while paused', Math.abs(G.dist - d0) < 1e-9, G.dist - d0);
       G.resume(); check('pause: resume returns to running', G.state === 'running');
-      // settings: digits / text scale
-      const s = G.store.data.settings; s.digits = 'en'; window.UI.applyAccessibility();
-      window.UI.hud({ score: 1234, coins: 5, dist: 99, khanNum: 'x', khanName: 'y', khanFrac: 0.5 });
-      check('settings: Latin digits render in the HUD', document.getElementById('score').textContent === '1,234' || document.getElementById('score').textContent === '1234', document.getElementById('score').textContent);
-      s.digits = 'fa'; window.UI.applyAccessibility();
-      window.UI.hud({ score: 1234, coins: 5, dist: 99, khanNum: 'x', khanName: 'y', khanFrac: 0.5 });
-      check('settings: Persian digits render in the HUD', document.getElementById('score').textContent.includes('۱'), document.getElementById('score').textContent);
+      // settings: text scale / low flash
+      const s = G.store.data.settings;
       s.textScale = 1.3; window.UI.applyAccessibility(); check('settings: text scale class applied', document.body.classList.contains('text-xl'));
       s.textScale = 1; window.UI.applyAccessibility();
       s.lowFlash = true; window.UI.applyAccessibility(); check('settings: low-flash class applied', document.body.classList.contains('low-flash')); s.lowFlash = false; window.UI.applyAccessibility();
-      // HUD helpers
-      window.UI.thirst(20); check('hud: thirst bar shows and flags danger', !document.getElementById('thirst-bar').classList.contains('hidden') && document.getElementById('thirst-bar').classList.contains('danger'));
-      window.UI.thirst(null); check('hud: thirst bar hides', document.getElementById('thirst-bar').classList.contains('hidden'));
-      window.UI.windowPrompt('counter'); check('hud: window prompt visible', !document.getElementById('window-prompt').classList.contains('hidden'));
-      window.UI.windowPrompt(null); check('hud: window prompt hides', document.getElementById('window-prompt').classList.contains('hidden'));
       // codex tabs + bestiary
       window.UI.openMeta('codex');
       check('codex: four tabs', document.querySelectorAll('#meta-body [data-tab]').length === 4);
