@@ -1,219 +1,194 @@
-// Obstacles per zone: 'low' (jump), 'high' (duck), 'full' (change lane / wall / charger).
+// Obstacles per zone (Blender-built, assets/models/props/ob_*.glb) and pick-ups.
+// buildObstacle(kind, zone, len, variant) → { group, u: { height | bottom/top, len, halfW, tick?, legs?, vz? } } for
+// kind ∈ 'low' | 'high' | 'full'. Contract: low tops ≈ 1.0 m (jump), high keeps 2.15 m free below it (duck),
+// full blocks a lane (3.2 m). Every model is one vertex-coloured mesh = one draw call (+ its shadow).
 import * as THREE from 'three';
-import { toon, mesh, ell, B, C, K, T, S, geo, outline, GLOW_EYE, WHITE, GOLD, STEEL } from '../gfx/materials.js';
+import { instantiate } from '../gfx/assets.js';
+import { Rig } from '../gfx/rig.js';
+import { vcMaterial, coinMaterial, toon, geo, mesh, basic, GOLD, STEEL } from '../gfx/materials.js';
 import Tex from '../gfx/textures.js';
+import '../gfx/models.props.js'; // registers every props/*.glb
 
-const wallMats = new Map();
-function wallMatFor(L) {
-  const q = Math.max(1, Math.round(L / 2));
-  if (!wallMats.has(q)) {
-    const map = Tex.border().clone(); map.needsUpdate = true; map.repeat.set(q, 1.15);
-    wallMats.set(q, toon('#ffffff', { map }));
-  }
-  return wallMats.get(q);
-}
-const ice = () => toon('#bfe6f7', { em: '#4a9fd8', ei: 0.25, hard: true });
-const SC = () => toon('#3f8f5a', { hard: true }); const SCD = () => toon('#2b6b40', { hard: true });
+const VC = vcMaterial({ rim: 0.36, aerial: 0.3 });   // + distance rim: silhouettes stay readable at 60 m
 
-/** shared decor for 'high' obstacles: two posts + a beam; `bottom` is the clearance height */
-function gantry(g, postMat, beamMat, bottom, w = 1.3, top = 3.0, detail) {
-  for (const sx of [-1, 1]) { const p = B(0.28, top, 0.28, postMat, sx * w, top / 2, 0); outline(p, 1.05); g.add(p); }
-  const beam = B(2 * w + 0.5, top - bottom, 0.42, beamMat, 0, (top + bottom) / 2, 0); outline(beam, 1.04); g.add(beam);
-  if (detail) detail(g, bottom, top, w);
+// [variant][model] per zone index
+const LOW = [['ob_log', 'ob_thornbush'], ['ob_sandblock', 'ob_drywell'], ['ob_tailcoil', 'ob_tailcoil_b'], ['ob_cauldron', 'ob_giantmushroom'], ['ob_fence', 'ob_cart'], ['ob_weaponrack', 'ob_torchstand'], ['ob_millstone', 'ob_iceblock']];
+const HIGH = [['ob_brancharch'], ['ob_lintel'], ['ob_wingsweep', 'ob_fallencolumn'], ['ob_veilframe'], ['ob_spearrack', 'ob_bannergate'], ['ob_spearwall', 'ob_torchgate'], ['ob_iciclearch', 'ob_stonebeam']];
+const FULL = [['ob_greattree'], ['ob_obelisk'], ['ob_rockspire'], ['ob_crystalobelisk'], null /* zone 4: wall or chariot by length */, ['ob_soldier'], ['ob_icespire']];
+// collision depth (z) per model — close to the model's footprint, same timing as 2.1
+const LEN = { ob_log: 1.4, ob_thornbush: 1.4, ob_sandblock: 1.6, ob_drywell: 1.6, ob_tailcoil: 1.4, ob_tailcoil_b: 1.4, ob_cauldron: 1.6, ob_giantmushroom: 1.5, ob_fence: 1.2, ob_cart: 1.6, ob_weaponrack: 1.4, ob_torchstand: 1.2, ob_millstone: 1.4, ob_iceblock: 1.6,
+  ob_brancharch: 1.0, ob_lintel: 1.0, ob_wingsweep: 1.0, ob_fallencolumn: 1.4, ob_veilframe: 1.0, ob_spearrack: 1.2, ob_bannergate: 1.0, ob_spearwall: 1.0, ob_torchgate: 1.0, ob_iciclearch: 1.0, ob_stonebeam: 1.2,
+  ob_greattree: 2.2, ob_obelisk: 1.6, ob_rockspire: 1.8, ob_crystalobelisk: 1.6, ob_soldier: 1.6, ob_icespire: 1.6 };
+
+/** fresh mesh tree of a Blender prop with the shared vertex-colour material (1 draw call) */
+function prop(name) {
+  const m = instantiate(name, { material: () => VC, castShadow: true, receiveShadow: false });
+  return m;
 }
+
+function place(g, name, scale) {
+  const m = prop(name);
+  if (scale && scale !== 1) m.root.scale.setScalar(scale);
+  g.add(m.root);
+  return m;
+}
+
+/** walking cycle for the div soldier (bones leg_L/R, arm_L/R, head, root — see blender/world/obstacles.py) */
+function soldierTick(rig) {
+  return (t) => {
+    const w = t * 11;
+    rig.rot('leg_L', 0.55 * Math.sin(w), 0, 0); rig.rot('leg_R', -0.55 * Math.sin(w), 0, 0);
+    rig.rot('arm_L', -0.45 * Math.sin(w), 0, 0.12); rig.rot('arm_R', 0.3 * Math.sin(w), 0, -0.12);
+    rig.rot('head', 0.08 * Math.sin(w * 2), 0.2 * Math.sin(t * 0.7), 0.05 * Math.sin(t * 1.3));
+    rig.rot('spine', 0.05 * Math.sin(w * 2), 0, 0.03 * Math.sin(w));
+    rig.move('root', 0, 0.05 * Math.abs(Math.sin(w)), 0);
+  };
+}
+
+/** waving banner (bones flag_1..3 hang from the crossbar) */
+function bannerTick(rig) {
+  return (t) => {
+    rig.rot('flag_1', 0.11 * Math.sin(t * 2.2) + 0.03, 0, 0.035 * Math.sin(t * 1.3));
+    rig.rot('flag_2', 0.15 * Math.sin(t * 2.2 + 1.3), 0, -0.03 * Math.sin(t * 1.7 + 0.4));
+    rig.rot('flag_3', 0.1 * Math.sin(t * 2.2 + 2.6) - 0.02, 0, 0.035 * Math.sin(t * 1.1 + 1));
+  };
+}
+
+const after = (m, name, fn) => { const rig = new Rig(m.root); if (rig.has(name)) return fn(rig); return null; };
 
 /**
- * returns { group, u:{ height | bottom/top, len, halfW, tick, legs } }
+ * returns { group, u: { height | bottom/top, len, halfW, tick, legs } }
  */
 export function buildObstacle(kind, zone, len = 2, variant = 0) {
   const g = new THREE.Group();
   const u = { halfW: 1.05, len, tick: null, legs: null, vz: 0 };
+  zone = Math.max(0, Math.min(6, zone | 0));
   if (kind === 'low') {
     u.height = 1.0;
-    switch (zone) {
-      case 0: // بیشهٔ شیر
-        if (variant % 2 === 0) { // fallen log
-          const log = C(0.42, 0.48, 2.3, toon('#6b4528', { hard: true }), 0, 0.5, 0, 0, 0, Math.PI / 2, 10); outline(log, 1.05); g.add(log);
-          for (let i = 0; i < 5; i++) g.add(S(0.3, toon('#3f8a4a'), -0.9 + i * 0.45, 0.8, 0.1, false));
-          g.add(C(0.2, 0.26, 0.2, toon('#6b4528'), 0.7, 0.9, 0, 0.5, 0, 0.3));
-        } else { // thorn bush
-          const b = S(0.75, toon('#2f6b3a', { hard: true }), 0, 0.55, 0); b.scale.set(1.3, 0.7, 0.9); outline(b, 1.05); g.add(b);
-          for (let i = 0; i < 9; i++) g.add(K(0.06, 0.5, toon('#8a6a2a'), (Math.random() - 0.5) * 1.8, 0.75 + Math.random() * 0.2, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.2, 0, (Math.random() - 0.5) * 1.2));
-        }
-        u.len = 1.6; break;
-      case 1: // بیابان
-        if (variant % 2 === 0) {
-          const s = toon('#d9b77a', { hard: true });
-          g.add(B(2.0, 1.0, 1.3, s, 0, 0.5, 0)); g.add(B(2.1, 0.12, 1.4, toon('#b8935a'), 0, 1.02, 0));
-          for (let i = 0; i < 3; i++) g.add(B(0.08, 0.5, 0.02, toon('#8a6a3a'), -0.6 + i * 0.6, 0.5, 0.66, 0, 0, 0, false));
-        } else { // dry well
-          g.add(C(0.7, 0.75, 1.0, toon('#c9a572', { hard: true }), 0, 0.5, 0, 0, 0, 0, 12)); g.add(T(0.7, 0.08, toon('#8a6a3a'), 0, 1.0, 0, Math.PI / 2, 0, 0));
-          g.add(C(0.55, 0.55, 0.05, toon('#2a1a10'), 0, 1.0, 0, 0, 0, 0, 12, false));
-        }
-        u.len = 1.6; break;
-      case 2: // چشمهٔ اژدها — دُم اژدها
-        [0.22, 0.6, 0.96].forEach((y, i) => { const t = T(0.55 - i * 0.06, 0.2, i % 2 ? SCD() : SC(), 0, y, 0, Math.PI / 2, 0, 0); outline(t, 1.06); g.add(t); });
-        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.add(K(0.08, 0.28, SCD(), Math.cos(a) * 0.55, 1.14, Math.sin(a) * 0.55)); }
-        u.len = 1.4; break;
-      case 3: // دیگ جادوگر / قارچ غول
-        if (variant % 2 === 0) {
-          const pot = toon('#2a2a35', { hard: true });
-          g.add(C(0.65, 0.45, 0.9, pot, 0, 0.45, 0, 0, 0, 0, 12)); g.add(T(0.65, 0.08, pot, 0, 0.9, 0, Math.PI / 2, 0, 0));
-          g.add(C(0.55, 0.55, 0.04, toon('#b06bff', { em: '#8a3cff', ei: 1.3 }), 0, 0.92, 0, 0, 0, 0, 12, false));
-          const bubbles = [];
-          for (let i = 0; i < 3; i++) { const b = S(0.09, toon('#d9b3ff', { em: '#a86bff', ei: 1 }), 0, 1, 0, false); g.add(b); bubbles.push(b); }
-          u.tick = (t) => bubbles.forEach((b, i) => { const k = (t * 0.6 + i * 0.33) % 1; b.position.set(Math.sin(t * 2 + i * 2) * 0.3, 0.95 + k * 0.5, Math.cos(t * 1.7 + i) * 0.3); b.scale.setScalar(Math.max(0.1, 1 - k)); });
-        } else { // giant mushroom
-          g.add(C(0.3, 0.4, 0.9, toon('#e0d6c8'), 0, 0.45, 0, 0, 0, 0, 10));
-          const cap = ell(1.1, 0.5, 1.0, toon('#c77dff', { em: '#9a4cff', ei: 0.6 }), 0, 1.0, 0); outline(cap, 1.05); g.add(cap);
-          for (let i = 0; i < 6; i++) g.add(S(0.12, toon('#ffffff'), -0.8 + i * 0.32, 1.3 + Math.sin(i) * 0.1, 0.3 * Math.cos(i * 2), false));
-        }
-        u.len = 1.5; break;
-      case 4: // مرز اولاد
-        if (variant % 2 === 0) { // fence
-          const w = toon('#8a5a2b', { hard: true });
-          for (let i = -2; i <= 2; i++) g.add(C(0.08, 0.1, 1.1, w, i * 0.45, 0.55, 0, 0, 0, (Math.random() - 0.5) * 0.1, 6));
-          g.add(B(2.0, 0.16, 0.1, w, 0, 0.35, 0, 0, 0, 0.03)); g.add(B(2.0, 0.16, 0.1, w, 0, 0.75, 0, 0, 0, -0.03));
-        } else { // supply cart / crate stack
-          g.add(B(1.6, 0.7, 1.1, toon('#9a6a3a', { hard: true }), 0, 0.35, 0)); g.add(B(1.0, 0.5, 0.8, toon('#b9854a', { hard: true }), 0.2, 0.95, 0, 0, 0.2, 0));
-          for (const sx of [-1, 1]) g.add(C(0.35, 0.35, 0.12, toon('#4a2a1a'), sx * 0.8, 0.35, 0, 0, 0, Math.PI / 2, 10));
-        }
-        u.len = 1.5; break;
-      case 5: // سپاه ارژنگ — crouching div / weapon rack
-        if (variant % 2 === 0) {
-          const skin = toon('#6b2d2d', { hard: true });
-          g.add(B(1.3, 0.6, 0.9, skin, 0, 0.4, 0.15));
-          const head = new THREE.Group(); head.position.set(0, 0.6, -0.55); g.add(head);
-          const hd = S(0.36, skin); outline(hd, 1.06); head.add(hd);
-          head.add(K(0.07, 0.32, WHITE(), -0.18, 0.36, 0, 0, 0, 0.3)); head.add(K(0.07, 0.32, WHITE(), 0.18, 0.36, 0, 0, 0, -0.3));
-          head.add(S(0.07, GLOW_EYE(), -0.13, 0.06, -0.32, false)); head.add(S(0.07, GLOW_EYE(), 0.13, 0.06, -0.32, false)); head.add(B(0.24, 0.06, 0.05, WHITE(), 0, -0.15, -0.33));
-          g.add(B(0.26, 0.26, 0.75, skin, -0.65, 0.3, -0.1)); g.add(B(0.26, 0.26, 0.75, skin, 0.65, 0.3, -0.1));
-        } else {
-          const w = toon('#5a3a22', { hard: true });
-          g.add(B(1.9, 0.12, 0.12, w, 0, 0.9, 0)); g.add(C(0.1, 0.12, 1.0, w, -0.9, 0.5, 0)); g.add(C(0.1, 0.12, 1.0, w, 0.9, 0.5, 0));
-          for (let i = 0; i < 5; i++) g.add(C(0.03, 0.03, 1.5, toon('#7a4a22'), -0.7 + i * 0.35, 0.7, 0, 0.2, 0, 0.1, 6));
-        }
-        u.len = 1.6; break;
-      default: // غار سپید دیو — millstone / ice block
-        if (variant % 2 === 0) {
-          const st = toon('#8a8f98', { hard: true });
-          const ms = C(0.7, 0.7, 0.5, st, 0, 0.55, 0, Math.PI / 2, 0, 0, 14); outline(ms, 1.05); g.add(ms);
-          g.add(C(0.15, 0.15, 0.56, toon('#4a4a50'), 0, 0.55, 0, Math.PI / 2, 0, 0, 8));
-        } else {
-          g.add(B(2.0, 1.0, 1.4, ice(), 0, 0.5, 0)); g.add(B(2.1, 0.12, 1.5, toon('#ffffff', { hard: true }), 0, 1.02, 0));
-          g.add(K(0.2, 0.5, ice(), -0.5, 1.3, 0, 0, 0, 0, 5)); g.add(K(0.16, 0.4, ice(), 0.6, 1.25, 0.2, 0, 0, 0, 5));
-        }
-        u.len = 1.6;
-    }
-  } else if (kind === 'high') {
-    u.bottom = 2.15; u.top = 3.1; u.len = 1.0; u.halfW = 1.35;
-    switch (zone) {
-      case 0: // branch arch with hanging vines
-        gantry(g, toon('#5a3a22', { hard: true }), toon('#5a3a22', { hard: true }), u.bottom, 1.3, u.top, (g, b, tp, w) => {
-          for (let i = 0; i < 5; i++) g.add(S(0.28, toon('#2f6b3a'), -1 + i * 0.5, tp + 0.15, 0, false));
-          for (let i = 0; i < 6; i++) g.add(C(0.03, 0.03, 0.3 + Math.random() * 0.25, toon('#3f8a4a'), -1.1 + i * 0.44, b - 0.2, 0.1, 0, 0, 0, 4, false));
-        }); break;
-      case 1: // ruined lintel
-        gantry(g, toon('#cfae78', { hard: true }), toon('#b8945a', { hard: true }), u.bottom, 1.3, u.top, (g, b, tp) => { g.add(B(2.9, 0.3, 0.6, toon('#d2b07a', { hard: true }), 0, tp + 0.15, 0)); g.add(B(0.6, 0.3, 0.6, toon('#8a6a3a'), 0.6, tp + 0.45, 0)); }); break;
-      case 2: // dragon wing / fallen column
-        if (variant % 2 === 0) {
-          gantry(g, SC(), SCD(), u.bottom, 1.3, u.top, (g, b, tp, w) => { for (let i = 0; i < 6; i++) g.add(K(0.08, 0.3, SCD(), -1.1 + i * 0.44, b - 0.15, 0.1, Math.PI, 0, 0)); });
-        } else { gantry(g, toon('#9fb7a8', { hard: true }), toon('#8a9a90', { hard: true }), u.bottom, 1.3, u.top, (g, b, tp) => { const c = C(0.3, 0.3, 2.9, toon('#9fb7a8', { hard: true }), 0, tp - 0.2, 0, 0, 0, Math.PI / 2, 10); g.add(c); }); }
-        break;
-      case 3: // magical veil
-        gantry(g, toon('#3a2a4a', { hard: true }), toon('#3a2a4a'), u.bottom, 1.3, u.top, (g, b, tp, w) => {
-          const veil = mesh(geo('pla', 2.5, 0.95), new THREE.MeshBasicMaterial({ color: '#b06bff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }), 0, b + 0.45, 0, 0, 0, 0, false); g.add(veil);
-          const orb = toon('#c77dff', { em: '#c77dff', ei: 1.6 });
-          g.add(S(0.14, orb, -1.3, tp + 0.2, 0, false)); g.add(S(0.14, orb, 1.3, tp + 0.2, 0, false));
-          u.tick = (t) => { veil.material.opacity = 0.42 + Math.sin(t * 5) * 0.14; veil.scale.x = 1 + Math.sin(t * 3) * 0.04; };
-        }); break;
-      case 4: // spear rack / banner gate
-        if (variant % 2 === 0) { gantry(g, toon('#7a4a22', { hard: true }), toon('#7a4a22', { hard: true }), u.bottom, 1.3, u.top, (g, b, tp) => { for (let i = 0; i < 4; i++) { const y = b - 0.1 + i * 0.22; g.add(C(0.03, 0.03, 2.7, toon('#6b4a2a'), 0, y, 0, 0, 0, Math.PI / 2, 6)); g.add(K(0.06, 0.26, STEEL(), 1.4, y, 0, 0, 0, -Math.PI / 2)); } }); }
-        else { gantry(g, toon('#8a5a2b', { hard: true }), toon('#c0392b'), u.bottom, 1.3, u.top, (g, b, tp) => { const fl = B(0.5, 0.9, 0.05, toon('#c0392b'), 0.6, b - 0.5, 0, 0, 0, 0, false); g.add(fl); u.tick = (t) => { fl.rotation.y = Math.sin(t * 3) * 0.25; }; }); }
-        break;
-      case 5: // spear wall / torch gate
-        if (variant % 2 === 0) { gantry(g, toon('#2a2a2a', { hard: true }), toon('#2a2a2a'), u.bottom, 1.3, u.top, (g, b, tp) => { for (let i = 0; i < 4; i++) { const y = b - 0.1 + i * 0.22; g.add(C(0.03, 0.03, 2.7, toon('#6b4a2a'), 0, y, 0, 0, 0, Math.PI / 2, 6)); g.add(K(0.06, 0.26, STEEL(), 1.4, y, 0, 0, 0, -Math.PI / 2)); g.add(K(0.06, 0.26, STEEL(), -1.4, y, 0, 0, 0, Math.PI / 2)); } }); }
-        else { gantry(g, toon('#7a4a22', { hard: true }), toon('#4e2d14', { hard: true }), u.bottom, 1.3, u.top, (g, b, tp) => { const lamp = toon('#ffd34d', { em: '#ffb300', ei: 1.6 }); g.add(S(0.13, lamp, -0.6, b - 0.2, -0.25, false)); g.add(S(0.13, lamp, 0.6, b - 0.2, -0.25, false)); }); }
-        break;
-      default: // icicles / stone beam
-        if (variant % 2 === 0) { gantry(g, ice(), toon('#dff3fb', { hard: true }), u.bottom, 1.3, u.top, (g, b, tp) => { for (let i = 0; i < 5; i++) g.add(K(0.11, 0.45 + (i % 2) * 0.2, toon('#ffffff', { hard: true }), -1 + i * 0.5, b - 0.25, 0, Math.PI, 0, 0, 5)); }); }
-        else { gantry(g, toon('#7d8a9a', { hard: true }), toon('#5a6a7a', { hard: true }), u.bottom, 1.3, u.top, (g, b, tp) => { g.add(B(2.4, 0.3, 0.6, toon('#5a6a7a', { hard: true }), 0, b - 0.15, 0)); }); }
-    }
-  } else { // full
-    u.height = 3.2; u.len = len || 2.0; u.halfW = 1.1;
-    switch (zone) {
-      case 0: { // great tree
-        const bark = toon('#5a3a22', { hard: true }), leaf = toon('#2f6b3a', { hard: true }), leaf2 = toon('#3f8a4a', { hard: true });
-        const tr = C(0.32, 0.42, 1.8, bark, 0, 0.9, 0, 0, 0, 0, 10); outline(tr, 1.05); g.add(tr);
-        for (const [x, y, z, r, m] of [[0, 2.5, 0, 0.95, leaf], [-0.6, 2.1, 0.3, 0.7, leaf2], [0.55, 2.2, -0.2, 0.7, leaf2], [0.1, 3.2, 0, 0.6, leaf]]) { const s = S(r, m, x, y, z); outline(s, 1.04); g.add(s); }
-        for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.add(K(0.05, 0.35, bark, Math.cos(a) * 0.9, 1.9 + Math.sin(a) * 0.3, Math.sin(a) * 0.6, 0, 0, Math.cos(a) * 1.2)); }
-        break; }
-      case 1: { // obelisk / ruined pillar
-        const s = toon('#d2b07a', { hard: true }), sd = toon('#b8945a', { hard: true });
-        g.add(B(1.4, 0.4, 1.4, sd, 0, 0.2, 0)); const c = C(0.5, 0.55, 2.6, s, 0, 1.7, 0, 0, 0, 0, 8); outline(c, 1.05); g.add(c);
-        g.add(B(1.1, 0.3, 1.1, sd, 0, 3.1, 0, 0, 0, 0.12)); g.add(K(0.5, 0.6, s, 0.2, 3.5, 0.1, 0, 0, 0.2, 4));
-        for (let i = 0; i < 4; i++) g.add(B(0.5, 0.06, 0.02, toon('#8a6a3a'), 0, 0.9 + i * 0.5, 0.56, 0, 0, 0, false));
-        break; }
-      case 2: { // rock spire
-        const r = toon('#8a8f98', { hard: true }), r2 = toon('#6f747d', { hard: true });
-        const a = K(1.0, 1.8, r, 0, 0.9, 0, 0, 0.3, 0, 7); outline(a, 1.05); g.add(a); g.add(K(0.72, 1.5, r2, 0.1, 2.2, 0, 0, 0.8, 0.1, 7)); g.add(K(0.4, 1.2, r, -0.05, 3.2, 0, 0, 0.2, -0.1, 7));
-        break; }
-      case 3: { // crystal obelisk
-        const st = toon('#4a3a5a', { hard: true }), glow = toon('#c77dff', { em: '#c77dff', ei: 1.6 });
-        const p = B(0.9, 3.0, 0.7, st, 0, 1.5, 0); outline(p, 1.05); g.add(p);
-        [0.8, 1.6, 2.4].forEach((y) => g.add(T(0.62, 0.05, glow, 0, y, 0, Math.PI / 2, 0, 0, false)));
-        const cr = mesh(geo('oct', 0.32), glow, 0, 3.5, 0, 0, 0, 0, false); g.add(cr);
-        u.tick = (t) => { cr.position.y = 3.5 + Math.sin(t * 2) * 0.12; cr.rotation.y = t * 1.5; };
-        break; }
-      case 4: { // war chariot / wall
-        const L = u.len;
-        if (L > 4) { g.add(mesh(geo('box', 2.3, 3.0, L), wallMatFor(L), 0, 1.5, 0)); for (let z = -L / 2 + 0.35; z < L / 2; z += 0.7) g.add(B(0.4, 0.4, 0.4, toon('#b9683f', { hard: true }), 0, 3.2, z)); }
-        else { g.add(B(2.0, 1.2, 1.4, toon('#8a5a2b', { hard: true }), 0, 0.9, 0)); g.add(B(1.2, 1.2, 0.2, toon('#c0392b'), 0, 2.2, 0.4)); for (const sx of [-1, 1]) { const w = C(0.6, 0.6, 0.14, toon('#4a2a1a', { hard: true }), sx * 1.05, 0.6, 0, 0, 0, Math.PI / 2, 12); outline(w, 1.04); g.add(w); } g.add(C(0.05, 0.05, 2.4, toon('#7a4a22'), -0.6, 2.6, -0.9, 0.3, 0, 0)); }
-        u.len = L > 4 ? L : 1.8;
-        break; }
-      case 5: { // div soldier
-        const skin = toon('#6b2d2d', { hard: true }), clubM = toon('#3b2a1c', { hard: true });
-        const b = B(1.1, 1.5, 0.7, skin, 0, 1.55, 0); outline(b, 1.04); g.add(b); g.add(B(1.2, 0.2, 0.8, toon('#2a2a2a'), 0, 0.9, 0));
-        const head = new THREE.Group(); head.position.set(0, 2.65, 0); g.add(head);
-        const hd = S(0.38, skin); outline(hd, 1.06); head.add(hd);
-        head.add(K(0.07, 0.36, WHITE(), -0.2, 0.42, 0, 0, 0, 0.3)); head.add(K(0.07, 0.36, WHITE(), 0.2, 0.42, 0, 0, 0, -0.3));
-        head.add(S(0.07, GLOW_EYE(), -0.14, 0.06, -0.34, false)); head.add(S(0.07, GLOW_EYE(), 0.14, 0.06, -0.34, false)); head.add(B(0.26, 0.07, 0.05, WHITE(), 0, -0.16, -0.36));
-        const armR = new THREE.Group(); armR.position.set(0.65, 2.2, 0); g.add(armR); armR.add(B(0.3, 1.1, 0.3, skin, 0, -0.5, 0));
-        armR.add(C(0.08, 0.1, 1.6, clubM, 0, -1.0, 0)); armR.add(S(0.22, clubM, 0, -1.7, 0)); armR.rotation.x = 0.5;
-        g.add(B(0.3, 1.1, 0.3, skin, -0.65, 1.7, 0));
-        const legL = new THREE.Group(); legL.position.set(-0.3, 0.85, 0); g.add(legL); legL.add(B(0.34, 0.85, 0.4, skin, 0, -0.42, 0));
-        const legR = new THREE.Group(); legR.position.set(0.3, 0.85, 0); g.add(legR); legR.add(B(0.34, 0.85, 0.4, skin, 0, -0.42, 0));
-        u.legs = [legL, legR]; u.len = 1.6;
-        break; }
-      default: { // ice spire
-        const a = K(0.9, 2.4, ice(), 0, 1.2, 0, 0, 0, 0, 6); outline(a, 1.05); g.add(a); g.add(K(0.55, 2.0, toon('#ffffff', { hard: true }), 0.3, 2.6, 0.2, 0, 0, 0, 5)); g.add(K(0.4, 1.6, ice(), -0.4, 2.4, -0.1, 0, 0, 0, 5));
-      }
+    const list = LOW[zone], name = list[variant % list.length];
+    const m = place(g, name);
+    u.len = LEN[name] || 1.4; u.halfW = 1.05;
+    if (name === 'ob_tailcoil_b' || name === 'ob_giantmushroom') u.len = 1.5;
+    return { group: g, u, model: m };
+  }
+  if (kind === 'high') {
+    u.bottom = 2.15; u.top = 3.1; u.halfW = 1.35;
+    const list = HIGH[zone], name = list[variant % list.length];
+    const m = place(g, name);
+    u.len = LEN[name] || 1.0;
+    if (name === 'ob_bannergate') u.tick = after(m, 'flag_1', bannerTick);
+    return { group: g, u, model: m };
+  }
+  // full
+  u.height = 3.2; u.len = len || 2.0; u.halfW = 1.1;
+  const L = len || 2;
+  if (L > 4) { // long walls (the trials' 'wall' waves): 4 m sections tiled along the lane, scaled to the exact length
+    const name = zone === 4 ? 'ob_warwall' : zone === 6 ? 'ob_icewall' : null;
+    if (name) {
+      const n = Math.max(1, Math.round(L / 4)), sc = L / (n * 4);
+      for (let i = 0; i < n; i++) { const m = place(g, name, 1); m.root.scale.set(1, 1, sc); m.root.position.z = -L / 2 + (i + 0.5) * 4 * sc; }
+      u.len = L; u.halfW = 1.15;
+      return { group: g, u };
     }
   }
-  g.traverse((o) => { if (o.isMesh && !o.userData.noOutline) o.castShadow = true; });
-  return { group: g, u };
+  if (zone === 4) { place(g, 'ob_chariot'); u.len = 1.8; return { group: g, u }; }
+  const name = FULL[zone][0];
+  const m = place(g, name);
+  u.len = LEN[name] || 1.8;
+  if (name === 'ob_soldier') u.tick = after(m, 'leg_L', soldierTick);
+  return { group: g, u, model: m };
+}
+
+/**
+ * any Blender prop as a standalone object (for game.js's procedural set pieces: boulder → 'de_rock2', fire →
+ * 'ob_torchstand', lasso pole → 'de_brokencolumn', finale target → 'ob_crystalobelisk'); shared prop material.
+ */
+export function buildProp(name, opts = {}) {
+  const m = instantiate(name, { material: () => opts.material || VC, castShadow: opts.castShadow ?? true, receiveShadow: false });
+  if (opts.scale && opts.scale !== 1) m.root.scale.setScalar(opts.scale);
+  return m.root;
 }
 
 // ---------------- Power-ups ----------------
+/** power-up ring that tolerates the game's `ring.rotation.x = t * k` (it counter-rotates and spins about Y) */
+function powerRing(color) {
+  const ring = new THREE.Group();
+  const vis = new THREE.Group(); ring.add(vis);
+  const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  vis.add(mesh(geo('tor', 0.7, 0.04, 8, 36), glow, 0, 0.06, 0, Math.PI / 2, 0, 0, false));
+  vis.add(mesh(geo('tor', 0.48, 0.022, 8, 28), glow, 0, 0.05, 0, Math.PI / 2, 0, 0, false));
+  // light column (one mesh: the ring, a smaller inner ring and the column share nothing else — 4 draw calls per power-up)
+  const beamMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  vis.add(mesh(geo('cyl', 0.6, 0.72, 2.2, 16, 1, true), beamMat, 0, 1.15, 0, 0, 0, 0, false));
+  // The game animates `ring.rotation.x = t * 1.3`. Give the group an Euler-like rotation whose setter counter-rotates
+  // the visual (stays flat) and turns it about Y — so the ring spins instead of tumbling.
+  const eu = ring.rotation, cb = () => { vis.rotation.x = -eu.x; vis.rotation.y = eu.x * 0.5; };
+  const rot = {
+    get x() { return eu.x; }, set x(v) { eu.x = v; cb(); },
+    get y() { return eu.y; }, set y(v) { eu.y = v; cb(); },
+    get z() { return eu.z; }, set z(v) { eu.z = v; cb(); },
+    get order() { return eu.order; }, set order(v) { eu.order = v; },
+    set: (x, y, z, o) => { eu.set(x, y, z, o); cb(); return rot; }, copy: (e) => { eu.copy(e); cb(); return rot; },
+  };
+  Object.defineProperty(ring, 'rotation', { value: rot, writable: false, configurable: true });
+  return ring;
+}
+
 export function buildPowerup(type) {
   const g = new THREE.Group();
-  const color = type === 'feather' ? '#ffd34d' : type === 'mace' ? '#fff2c0' : '#7be0ff';
-  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: Tex.glow(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.75 }));
-  spr.scale.set(2.6, 2.6, 1); g.add(spr);
+  const color = type === 'feather' ? '#ffb347' : type === 'mace' ? '#fff2c0' : '#7be0ff';
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: Tex.glow(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55 }));
+  spr.scale.set(2.4, 2.4, 1); spr.position.y = 1.3; g.add(spr);
   const inner = new THREE.Group(); inner.position.y = 1.3; g.add(inner);
-  if (type === 'feather') {
-    const shaft = C(0.025, 0.012, 1.3, toon('#fff1b5'), 0, 0.05, 0, 0, 0, 0, 6); inner.add(shaft);
-    const vane = ell(0.2, 0.55, 0.03, toon('#ffc93c', { em: '#ff9d00', ei: 0.5 }), 0, 0.3, 0); outline(vane, 1.08); inner.add(vane);
-    inner.add(ell(0.12, 0.25, 0.03, toon('#ff7b00', { em: '#ff5500', ei: 0.5 }), 0, 0.6, 0.0));
-  } else if (type === 'mace') {
-    inner.add(C(0.05, 0.05, 1.0, toon('#7a4a22'), 0, -0.2, 0, 0, 0, 0, 8)); const hd = S(0.22, STEEL(), 0, 0.45, 0); outline(hd, 1.08); inner.add(hd);
-    inner.add(K(0.07, 0.3, STEEL(), -0.2, 0.45, 0, 0, 0, 1.2)); inner.add(K(0.07, 0.3, STEEL(), 0.2, 0.45, 0, 0, 0, -1.2));
-  } else {
-    const gold = GOLD();
-    inner.add(C(0.36, 0.14, 0.5, gold, 0, 0.2, 0, 0, 0, 0, 12)); inner.add(C(0.05, 0.05, 0.3, gold, 0, -0.2, 0)); inner.add(C(0.25, 0.25, 0.06, gold, 0, -0.37, 0, 0, 0, 0, 12));
-    inner.add(T(0.36, 0.03, toon('#2bb3a3', { em: '#2bb3a3', ei: 0.6 }), 0, 0.45, 0, Math.PI / 2, 0, 0));
-  }
-  const ring = mesh(geo('tor', 0.7, 0.045, 8, 28), toon(color, { em: color, ei: 1.2 }), 0, 0.05, 0, Math.PI / 2, 0, 0, false); g.add(ring);
+  const m = instantiate(type === 'feather' ? 'pu_feather' : type === 'mace' ? 'pu_mace' : 'pu_goblet', { material: () => VC, castShadow: false, receiveShadow: false });
+  if (type === 'feather') { m.root.rotation.z = -0.35; m.root.scale.setScalar(1.1); }
+  inner.add(m.root);
+  const ring = powerRing(color);
+  g.add(ring);
   g.userData.ring = ring;
   return { group: g, inner, ring };
 }
+
+// ---------------- Coin / drop geometry (for game.js InstancedMesh) ----------------
+/**
+ * gold sun-lion disc for InstancedMesh (axis = Y like the old cylinder, so the game's coin transform
+ * `_e.set(π/2, 0, t*3 + i*0.2, 'YXZ')` keeps working). Caps are UV-mapped to Tex.coin()'s disc; the bevel and
+ * edge sample the texture's rim ring. 96 triangles. Use with coinMaterial() (glint pulse included).
+ */
+export function coinGeometry(R = 0.36) {
+  const SEG = 12, r1 = R * 0.78, h = 0.045, bevel = 0.02;
+  const pos = [], nor = [], uv = [], idx = [];
+  const ring = (radius, y, ny, flip) => {
+    for (let i = 0; i < SEG; i++) {
+      const a = i / SEG * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+      pos.push(c * radius, y, s * radius); nor.push(c * 0.3 * (flip ? -1 : 1) * (radius > r1 ? 1 : 0.4), ny * (flip ? -1 : 1), s * 0.3 * (flip ? -1 : 1) * (radius > r1 ? 1 : 0.4));
+      uv.push(0.5 + c * radius / (2 * R), 0.5 + s * radius / (2 * R));
+    }
+  };
+  // front: centre fan (slightly domed) → inner ring → bevel → rim
+  const centreF = pos.length / 3; pos.push(0, h + 0.012, 0); nor.push(0, 1, 0); uv.push(0.5, 0.5);
+  const innerF = pos.length / 3; ring(r1, h, 1, false);
+  const rimF = pos.length / 3; ring(R, h - bevel, 0.7, false);
+  const rimB = pos.length / 3; ring(R, -h + bevel, -0.7, true);
+  const innerB = pos.length / 3; ring(r1, -h, -1, true);
+  const centreB = pos.length / 3; pos.push(0, -h - 0.012, 0); nor.push(0, -1, 0); uv.push(0.5, 0.5);
+  const fan = (c, a, flip) => { for (let i = 0; i < SEG; i++) { const j = (i + 1) % SEG; if (flip) idx.push(c, a + j, a + i); else idx.push(c, a + i, a + j); } };
+  const band = (a, b, flip) => { for (let i = 0; i < SEG; i++) { const j = (i + 1) % SEG; if (flip) idx.push(a + i, a + j, b + j, a + i, b + j, b + i); else idx.push(a + i, b + i, b + j, a + i, b + j, a + j); } };
+  fan(centreF, innerF, false); band(innerF, rimF, false); band(rimF, rimB, false); band(rimB, innerB, false); fan(centreB, innerB, true);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeBoundingSphere();
+  return g;
+}
+
+/** water drop (خان دوم): teardrop lathe, axis Y, ≈ 0.85 m tall — replaces the sphere for InstancedMesh */
+export function buildDrop() {
+  const pts = [];
+  for (let i = 0; i <= 10; i++) { const t = i / 10; const r = 0.42 * Math.sin(t * Math.PI * 0.82 + 0.25) * (1 - t * 0.55) + 0.02 * (1 - t); pts.push(new THREE.Vector2(r, (t - 0.5) * 0.85)); }
+  return geo('lat', pts, 12);
+}
+
+export const COIN_MATERIAL = () => coinMaterial();
+export const GLOW = { GOLD, STEEL };
