@@ -8,7 +8,7 @@ from playwright.async_api import async_playwright
 
 URL = os.environ.get("HK_URL", "http://localhost:5173/")
 OUT = "/tmp/render/flow"
-JS = """(() => { game.startRun(); game.loop = (now) => { requestAnimationFrame((n) => game.loop(n)); game.renderer.render(game.scene, game.camera); };
+JS = """(() => { game.startRun(); if (game.state === 'blessingSelect') game.selectBlessing(game.blessingOffer[0]); game.loop = (now) => { requestAnimationFrame((n) => game.loop(n)); game.renderer.render(game.scene, game.camera); };
  hk.step(3); document.getElementById('hud').classList.add('hidden'); game.hero.group.visible=false; game.div.group.visible=false; game.coinMesh.visible=false;
  game.world.propMesh.visible=false; game.world.points.visible=false; game.world.curb.visible=false; for (const d of game.world.decos) d.g.visible=false;
  for (const g of game.world.gates) g.visible=false; for (const s of game.slots) s.group.visible=false; game.world.sun.castShadow=false;
