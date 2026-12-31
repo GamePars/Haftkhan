@@ -449,7 +449,7 @@ const META = {
   _section(iconName, title, extra = '') { return '<div class="meta-sub"><h2 class="h2">' + icon(iconName) + title + '</h2>' + extra + '</div>'; },
   _switch(key, label, sub, on) { return '<div class="setting-row"><div class="s-label"><b>' + label + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div><div class="switch' + (on ? ' on' : '') + '" data-sw="' + key + '" role="switch" aria-checked="' + (!!on) + '" tabindex="0"></div></div>'; },
   _select(key, label, sub, opts, value) { return '<div class="setting-row"><div class="s-label"><b>' + label + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div><select class="select" data-sel="' + key + '" aria-label="' + label + '">' + opts.map(([v, t]) => '<option value="' + v + '"' + (String(value) === String(v) ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>'; },
-  _range(key, label, value) { return '<div class="setting-row"><div class="s-label"><b>' + label + '</b></div><input class="range" type="range" min="0" max="1" step="0.05" value="' + value + '" data-r="' + key + '" style="--v:' + Math.round(value * 100) + '%" aria-label="' + label + '">'; },
+  _range(key, label, value) { return '<div class="setting-row"><div class="s-label"><b>' + label + '</b></div><input class="range" type="range" min="0" max="1" step="0.05" value="' + value + '" data-r="' + key + '" style="--v:' + Math.round(value * 100) + '%" aria-label="' + label + '"></div>'; },
   _bindSwitches(body) {
     const g = this.game, s = g.store.data.settings;
     body.querySelectorAll('[data-sw]').forEach((el) => {
