@@ -325,6 +325,7 @@ export const UI = {
     const mode = s.mode || g.mode;
     el['over-done'].innerHTML = '';
     const reveal = (ids, on) => ids.forEach((id) => el[id].classList.toggle('hidden', !on));
+    el['over-scroll'].classList.toggle('reviving', !!s.reviveOnly);
     if (s.reviveOnly) {
       el['over-title'].textContent = s.causeTitle || cause?.title || 'سفر به پایان رسید';
       el['over-sub'].textContent = 'یک فرصت برای ادامهٔ سفر داری';
@@ -629,8 +630,9 @@ const META = {
     if (api.loggedIn) return '<div class="acc-avatar">' + icon('user') + '</div><h2 class="h2" style="text-align:center">' + esc(api.user?.name || 'بازیکن') + '</h2><p class="caption" style="text-align:center">' + esc(api.user?.phone || '') + '</p>' +
       '<div class="stat-grid cols-2" style="margin:12px 0">' + this.statHtml('گوهر در حساب', n(api.user?.gems ?? 0), 'gem') + this.statHtml('سکه‌ها', n(d.wallet.coins), 'coin') + '</div>' +
       '<div class="note">پیشرفت شما به‌صورت خودکار با ابر هم‌گام می‌شود.</div><div class="list-stack"><button class="btn primary" type="button" id="btn-sync">' + icon('cloud') + 'هم‌گام‌سازی دستی</button><button class="btn danger" type="button" id="btn-logout">' + icon('logout') + 'خروج از حساب</button></div>';
-    return '<div class="note">با شمارهٔ موبایل وارد شوید تا پیشرفت، خریدها و امتیازهای شما در ابر ذخیره شود و در جدول امتیازها قرار بگیرید.' + (this.game.platform.caps && !api.base ? ' (در این نسخه سرور ابری تنظیم نشده است.)' : '') + '</div>' +
-      '<div class="otp-row"><input class="input" id="acc-phone" type="tel" placeholder="۰۹۱۲…" maxlength="11" inputmode="numeric" autocomplete="tel"><button class="btn primary" type="button" id="btn-otp">کد بگیر</button></div>' +
+    return '<div class="acc-avatar">' + icon('user') + '</div><h2 class="h2" style="text-align:center;margin-bottom:4px">ورود با شمارهٔ موبایل</h2>' +
+      '<div class="note">با شمارهٔ موبایل وارد شوید تا پیشرفت، خریدها و امتیازهای شما در ابر ذخیره شود و در جدول امتیازها قرار بگیرید.' + (this.game.platform.caps && !api.base ? ' (در این نسخه سرور ابری تنظیم نشده است.)' : '') + '</div>' +
+      '<div class="otp-row"><input class="input" id="acc-phone" type="tel" placeholder="۰۹۱۲۱۲۳۴۵۶۷" maxlength="11" inputmode="numeric" autocomplete="tel"><button class="btn primary" type="button" id="btn-otp">کد بگیر</button></div>' +
       '<div class="otp-row" id="otp-row" style="display:none;margin-top:8px"><input class="input" id="acc-code" type="text" placeholder="کد" maxlength="6" inputmode="numeric" autocomplete="one-time-code"><button class="btn primary" type="button" id="btn-verify">ورود</button></div>' +
       '<div class="note" id="acc-msg"></div>';
   },

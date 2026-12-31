@@ -112,7 +112,7 @@ body.reduced-motion .ui #btn-start, body.low-flash .ui #btn-start { animation: r
 .ui .btn .cta-sub { font-family: var(--font-head); font-weight: 700; font-size: .58em; opacity: .85; padding-top: .2em; }
 .ui .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
-.ui .icon-btn { width: var(--tap); height: var(--tap); min-width: var(--tap); display: grid; place-items: center; padding: 0; border-radius: var(--r-sm); border: 1px solid var(--line-soft); background: var(--glass); color: var(--ivory-100); cursor: pointer; font-size: 1rem; font-weight: 700; transition: transform var(--t-fast) var(--ease), background var(--t-fast); }
+.ui .icon-btn { width: var(--tap); height: var(--tap); min-width: var(--tap); display: grid; place-items: center; padding: 0; border-radius: var(--r-sm); border: 1px solid var(--line-soft); background: var(--glass); color: var(--ivory-100); cursor: pointer; font-size: 1rem; font-weight: 700; backdrop-filter: none; -webkit-backdrop-filter: none; transition: transform var(--t-fast) var(--ease), background var(--t-fast); }
 .ui .icon-btn:active { transform: scale(.94); background: var(--glass-2); }
 .ui .icon-btn.ghost { background: transparent; border-color: transparent; }
 .ui .icon-btn.round { border-radius: 50%; }
@@ -704,6 +704,7 @@ body.low-flash .ui .pips i.open, body.low-flash .ui .map-tile.open .medal::after
 .ui .over-actions { position: sticky; bottom: 0; z-index: 2; display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; padding: 10px 0 2px; margin-top: 4px; background: linear-gradient(180deg, rgba(12,16,38,0), rgba(12,16,38,.92) 35%); }
   .ui .over-actions .btn { min-height: 44px; }
   .ui .fact { grid-area: fact; animation-delay: 0ms; }
+  .ui .over-scroll.reviving .over-actions { position: static; grid-template-columns: 1fr; max-width: 400px; margin-inline: auto; width: 100%; }
   .ui #over-title { font-size: 1.75rem; }
   .ui .over-ornament { width: 44px; height: 44px; }
   .ui .over-ornament .ic { width: 22px; height: 22px; }
