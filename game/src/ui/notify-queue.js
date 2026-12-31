@@ -19,7 +19,7 @@ const prio = (m) => PRIORITY[m.kind] ?? PRIORITY.info;
 
 /**
  * push(q, msg, now, ctx) → 'shown' | 'queued' | 'deduped' | 'dropped' | 'deferred'
- * msg: { kind, text, icon?, ttl? }; ctx: { boss?: boolean }
+ * msg: { kind, text, icon?, ttl? }; ctx: { boss?: boolean, blocked?: boolean (the banner owns the text lane → everything waits) }
  */
 export function push(q, msg, now = 0, ctx = {}) {
   if (!msg || !msg.kind) return 'dropped';
@@ -31,7 +31,7 @@ export function push(q, msg, now = 0, ctx = {}) {
   q.recent.push({ text: msg.text, t: now });
   if (q.recent.length > 12) q.recent.shift();
   const item = { ...msg, ttl: msg.ttl ?? DEFAULT_TTL[msg.kind] ?? 1.8, prio: prio(msg) };
-  if (!q.visible && (item.kind === 'danger' || q.sinceHide >= MIN_GAP)) { show(q, item); return 'shown'; } // danger never waits for the gap
+  if (!ctx.blocked && !q.visible && (item.kind === 'danger' || q.sinceHide >= MIN_GAP)) { show(q, item); return 'shown'; } // danger never waits for the gap
   if (q.queue.length >= MAX_QUEUE) {
     const worst = q.queue.reduce((a, b, i, arr) => (b.prio > arr[a].prio ? i : a), 0);
     if (item.prio >= q.queue[worst].prio) { q.stats.dropped++; return 'dropped'; }
@@ -52,7 +52,7 @@ export function tick(q, dt, ctx = {}) {
     if (q.visibleT <= 0) { ev.expired = q.visible; q.visible = null; q.sinceHide = 0; ev.hide = true; }
   } else {
     if (q.sinceHide < Infinity) q.sinceHide += dt;
-    if (q.queue.length && q.sinceHide >= MIN_GAP * 0.7) {
+    if (q.queue.length && !ctx.blocked && q.sinceHide >= MIN_GAP * 0.7) {
       let i = 0;
       while (i < q.queue.length && ctx.boss && !BOSS_OK.has(q.queue[i].kind)) { q.stats.dropped++; q.queue.splice(i, 1); }
       if (q.queue.length) { const item = q.queue.shift(); show(q, item); ev.show = item; }

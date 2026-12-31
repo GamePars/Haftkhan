@@ -41,6 +41,12 @@
     R.info = { q: Notify.q.queue.length, vis: Notify.q.visible && Notify.q.visible.text, stats: Notify.q.stats };
     check('messaging: five rapid messages → one visible at a time and a capped waiting list', document.querySelectorAll('#nb-msg').length === 1 && document.getElementById('nb-msg').classList.contains('on') && Notify.q.queue.length <= 3);
     step(0.1); Notify.danger('خطر!'); check('messaging: a danger message preempts the visible one', document.querySelector('#nb-msg .nb-text').textContent === 'خطر!');
+    step(3.5); // let the queue settle
+    Notify.banner({ title: 'خان تازه', sub: 'x', ttl: 3 });
+    check('messaging: a banner takes over the text lane (visible message hidden)', !document.getElementById('nb-msg').classList.contains('on'));
+    const r0 = G.toast('منتظرِ کارت'); check('messaging: plain text waits while the banner is up', r0 === 'queued' && !document.getElementById('nb-msg').classList.contains('on'), r0);
+    Notify.danger('خطرِ ناگهانی'); step(0.05);
+    check('messaging: a danger interrupts the banner and shows at once', !document.getElementById('nb-banner').classList.contains('on') && document.querySelector('#nb-msg .nb-text').textContent === 'خطرِ ناگهانی');
     G.khan = 2; G.encounterDone = false; G.zoneDist = 400 - 150 + 1; step(0.1);
     R.info.trial = { boss: G.boss && G.boss.id, delay: G.bossBarDelay, hidden: document.getElementById('trial').classList.contains('hidden'), state: G.state, khan: G.khan };
     check('messaging: trial strip waits for the trial title card', !!G.boss && document.getElementById('trial').classList.contains('hidden'), R.info.trial);

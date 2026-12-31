@@ -82,7 +82,7 @@ export const Notify = {
     if (this.paused) return;
     this.time += dt;
     // text queue
-    const ev = Q.tick(this.q, this.paused ? 0 : dt, ctx);
+    const ev = Q.tick(this.q, this.paused ? 0 : dt, { boss: !!ctx.boss, blocked: this.bannerT > 0 });
     const msg = this['_nb-msg'];
     if (ev.hide) msg.classList.remove('on');
     if (ev.show) this.renderMsg(ev.show);
@@ -109,7 +109,14 @@ export const Notify = {
   },
 
   // ---------------- messages
-  push(msg) { const r = Q.push(this.q, msg, this.time, { boss: this.game.boss ? true : false }); if (r === 'shown') this.renderMsg(this.q.visible); return r; },
+  push(msg) {
+    const ctx = { boss: this.game.boss ? true : false };
+    if (this.bannerT > 0) { // the banner owns the text lane: a danger interrupts it, everything else waits
+      if (msg && msg.kind === 'danger') this.hideBanner();
+      else { ctx.blocked = true; return Q.push(this.q, msg, this.time, ctx); }
+    }
+    const r = Q.push(this.q, msg, this.time, ctx); if (r === 'shown') this.renderMsg(this.q.visible); return r;
+  },
   renderMsg(item) {
     const msg = this['_nb-msg'];
     if (!item) { msg.classList.remove('on'); return; }
@@ -125,6 +132,7 @@ export const Notify = {
   // ---------------- banner (khan entry / trial / victory title card)
   banner({ title, sub = '', tone = 'gold', icon = 'star', ttl = 2.4 }) {
     const b = this['_nb-banner'];
+    if (this.q.visible) { this.q.visible = null; this.q.sinceHide = 0; this['_nb-msg'].classList.remove('on'); } // one text at a time
     b.dataset.tone = tone;
     b.querySelector('.nb-medal').innerHTML = ni(icon);
     b.querySelector('.nb-title').textContent = title;

@@ -76,3 +76,12 @@ test('notify queue: priorities are ordered as designed and messages without text
   assert.equal(push(q, null, 0), 'dropped');
   assert.ok(MIN_GAP > 0);
 });
+
+test('notify queue: while the banner owns the text lane nothing is shown until it leaves', () => {
+  const q = createQueue();
+  assert.equal(push(q, { kind: 'info', text: 'a' }, 0, { blocked: true }), 'queued');
+  assert.equal(q.visible, null);
+  const ev = adv(q, 1, { blocked: true });
+  assert.equal(ev.show, null); assert.equal(q.queue.length, 1);
+  assert.equal(adv(q, 1).show.text, 'a'); // the banner left: the waiting message takes over
+});

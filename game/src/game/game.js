@@ -5,7 +5,7 @@ import { World } from '../world/world.js';
 import { ZONES, ZONE_LEN, ENC_LEN, KHANS } from '../world/zones.js';
 import { buildHero, animateHero, HERO_TOP_STAND, HERO_TOP_DUCK } from '../entities/hero.js';
 import { buildDiv, animateDiv, buildSimorgh, animateSimorgh, buildSheep, animateSheep } from '../entities/actors.js';
-import { buildObstacle, buildPowerup } from '../entities/obstacles.js';
+import { buildObstacle, buildPowerup, buildDrop, coinGeometry, COIN_MATERIAL } from '../entities/obstacles.js';
 import { buildLion, animateLion, buildDragon, animateDragon, buildWitch, animateWitch, buildOlad, animateOlad, buildArjang, animateArjang } from '../entities/bosses.js';
 import { toon, geo, sprite, mesh } from '../gfx/materials.js';
 import Tex from '../gfx/textures.js';
@@ -65,13 +65,13 @@ export class Game {
     this.rope = new THREE.Mesh(geo('cyl', 0.04, 0.04, 1, 6), toon('#d9c9a0', { hard: true })); this.rope.visible = false; this.scene.add(this.rope);
 
     // coins
-    this.coinMesh = new THREE.InstancedMesh(geo('cyl', 0.36, 0.36, 0.09, 18), toon('#ffffff', { map: Tex.coin(), em: '#8a6a10', ei: 0.35 }), 260);
+    this.coinMesh = new THREE.InstancedMesh(coinGeometry(0.36), COIN_MATERIAL(), 260); // Blender sun-lion disc (glint pulse via world.tickMaterials)
     this.coinMesh.frustumCulled = false; this.coinMesh.castShadow = false;
     this.scene.add(this.coinMesh);
     this.coins = []; for (let i = 0; i < 260; i++) this.coins.push({ active: false, x: 0, y: 1, z: 0, base: 1 });
 
     // water orbs (خان دوم) — real drops
-    this.waterMesh = new THREE.InstancedMesh(geo('sph', 0.42, 14, 12), toon('#4fc3f7', { em: '#1e88e5', ei: 0.9, hard: true }), 12);
+    this.waterMesh = new THREE.InstancedMesh(buildDrop(), toon('#4fc3f7', { em: '#1e88e5', ei: 0.9, hard: true }), 12); // teardrop
     this.waterMesh.frustumCulled = false; this.waterMesh.castShadow = false; this.scene.add(this.waterMesh);
     this.waters = []; for (let i = 0; i < 12; i++) this.waters.push({ active: false, x: 0, z: 0, mirage: false });
     // mirages (سراب) — paler, wobbling
@@ -458,6 +458,7 @@ export class Game {
     HUD.powerups(pws);
     HUD.bossBar(this.bossBarDelay > 0 ? null : this.boss);
     this.audio.intensity = clamp((this.speed - 14) / 16, 0, 1) * 0.7 + (inBoss ? 0.3 : 0);
+    this.world.setStreak?.(this.reducedMotion ? 0 : clamp((this.speed - 17) / 10, 0, 1)); // speed streaks once Rakhsh is at full gallop
   }
 
   /** first-run contextual hints: appear exactly when the matching obstacle approaches */
@@ -615,7 +616,7 @@ export class Game {
     this.zoneDist = ZONE_LEN - ENC_LEN - 2;
   }
 
-  toast(text) { Notify.push({ kind: 'info', text }); }
+  toast(text) { return Notify.push({ kind: 'info', text }); }
   showWindowPrompt(kind) { this.windowPrompt = kind; Notify.prompt(kind, this.boss?.windows[kind] || 1.15, { counter: 'اکنون بزن!', finale: 'ضربهٔ نهایی!', aid: 'یاری رخش!', capture: 'کمند!' }[kind] || 'اکنون!'); }
   hideWindowPrompt() { if (!this.windowPrompt) return; this.windowPrompt = null; Notify.clearPrompt(); }
   rakhshReact(kind) { this.reactKind = kind; this.reactT = kind === 'rear' ? 0.7 : 0.55; if (kind === 'warn') this.audio.play('snort'); }
