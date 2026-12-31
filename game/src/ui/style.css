@@ -4,11 +4,6 @@
    (html.text-lg / html.text-xl), so every screen grows together. */
 
 /* ---------- §2 fonts (bundled, OFL subsets; no fallback flash) ---------- */
-@font-face { font-family: "Lalezar"; src: url("../assets/fonts/Lalezar.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
-@font-face { font-family: "Estedad"; src: url("../assets/fonts/Estedad.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
-@font-face { font-family: "Vazirmatn"; src: url("../assets/fonts/Vazirmatn-Variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
-@font-face { font-family: "Markazi"; src: url("../assets/fonts/Markazi.woff2") format("woff2"); font-weight: 400 700; font-style: normal; font-display: block; }
-@font-face { font-family: "Nastaliq"; src: url("../assets/fonts/Nastaliq.woff2") format("woff2"); font-weight: 400 700; font-style: normal; font-display: block; }
 
 /* ---------- §3 tokens ---------- */
 :root {

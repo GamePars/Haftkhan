@@ -42,7 +42,7 @@ export class Game {
 
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: this.quality !== 'low', powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.quality === 'high' ? 2 : 1.5));
-    this.renderer.setSize(innerWidth, innerHeight);
+    this.renderer.setSize(innerWidth, innerHeight); this.vw = innerWidth; this.vh = innerHeight;
     this.renderer.shadowMap.enabled = this.quality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -110,7 +110,7 @@ export class Game {
   }
 
   onResize() {
-    this.renderer.setSize(innerWidth, innerHeight);
+    this.renderer.setSize(innerWidth, innerHeight); this.vw = innerWidth; this.vh = innerHeight;
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
   }
 
@@ -297,6 +297,9 @@ export class Game {
         if (this.state === 'running') { this.pause(); return; }
         if (this.state === 'paused') { this.resume(); return; }
         if (this.state === 'over') { this.toMenu(); return; }
+        if (this.state === 'menu') { // sheets over the home close first instead of exiting
+          if (['screen-mode', 'screen-profile'].some((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); })) { UI.closeSheets(); UI.showScreen('menu'); return; }
+        }
         App.exitApp();
       });
     };
@@ -340,7 +343,7 @@ export class Game {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000));
     this.last = now;
     this.t += dt;
-    try { this.update(dt); this.renderer.render(this.scene, this.camera); }
+    try { this.update(dt); this.renderer.render(this.scene, this.camera); if (!this.firstFrame) { this.firstFrame = true; this.onFirstFrame?.(); } }
     catch (e) { console.error(e); this.fatalGuard(e); }
   }
   /** A thrown error inside update must not leave the player stuck in a broken run (PRD §31). */
@@ -1107,9 +1110,9 @@ export class Game {
     const portrait = this.camera.aspect < 1;
     if (this.state === 'menu') {
       // hero showcase: a slow drift on the front-right three-quarter, hero framed slightly above the centre
-      const a = Math.PI - 0.55 + Math.sin(this.t * 0.17) * 0.18, r = portrait ? 8.2 : 7.6; // front-right three-quarter
+      const a = Math.PI - 0.55 + Math.sin(this.t * 0.17) * 0.18, r = portrait ? 10.4 : 10.2; // front-right three-quarter, far enough for the home layout
       px = Math.sin(a) * r; py = 1.7 + Math.sin(this.t * 0.11) * 0.12; pz = Math.cos(a) * r;
-      lx = 0; ly = 1.45; lz = 0; fov = portrait ? 36 : 34;
+      lx = 0; ly = 1.5; lz = 0; fov = portrait ? 36 : 34;
     } else if (this.state === 'dying' || this.state === 'over' || this.state === 'reviving') {
       px = this.x * 0.5 + 2.9; py = 2.5; pz = 5.4; lx = this.x; ly = 1.3; lz = 0.6; fov = portrait ? 56 : 60;
     } else if (this.state === 'victory') {
@@ -1122,6 +1125,12 @@ export class Game {
       fov = (portrait ? 66 : 60) + (this.store.data.settings.dynFov && !this.reducedMotion ? Math.max(0, this.speed - 15) * 0.3 : 0);
     }
     if (this.camDip > 0) this.camDip = Math.max(0, this.camDip - dt * 0.9);
+    // home layout: the showcase sits between the top bar and the campaign strip (portrait) / left of the dock (landscape)
+    if (this.state === 'menu' && !this._camOverride) {
+      const w = this.vw, h = this.vh, ox = portrait ? 0 : Math.round(w * 0.05), oy = Math.round(h * (portrait ? 0.12 : 0.05));
+      const v = this._viewOff;
+      if (!v || v[0] !== w || v[1] !== h || v[2] !== ox || v[3] !== oy) { this.camera.setViewOffset(w, h, ox, oy, w, h); this._viewOff = [w, h, ox, oy]; }
+    } else if (this._viewOff) { this.camera.clearViewOffset(); this._viewOff = null; }
     const kk = Math.min(1, dt * (this.state === 'menu' ? 2.5 : 5));
     _v.set(px, py, pz); this.camPos.lerp(_v, kk);
     _v.set(lx, ly, lz); this.camLook.lerp(_v, kk);

@@ -7,6 +7,7 @@ import { Notify } from './ui/notify.js';
 const boot = () => {
   try {
     const game = new Game();
+    game.onFirstFrame = () => UI.bootDone(); // the splash leaves once the world is really on screen
     window.game = game; window.UI = UI; window.HUD = HUD; window.Notify = Notify;
     // helpers for automated visual tests / debugging (not part of gameplay)
     window.hk = {

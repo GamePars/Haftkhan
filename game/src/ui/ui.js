@@ -9,6 +9,7 @@ import { UPGRADES, upgradeCost, JOURNEY, DAILY_POOL, ACHIEVEMENTS, claimMission,
 import { KHAN_CARDS, CHAR_CARDS, FACTS, BESTIARY, TREASURE, KHAN_MECHANICS } from './content.js';
 import { icon, BLESSING_ICON, RAKHSH_SKILL_ICON, UPGRADE_ICON, KHAN_ICON, CAUSE_ICON, NEXT_ICON, FEED_ICON } from './icons.js';
 import { HUD } from './hud.js';
+import { Notify } from './notify.js';
 import { APP_VERSION } from '../config.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -420,8 +421,7 @@ export const UI = {
   /** Screens: one snackbar at the bottom centre, 1.8 s. In a run the HUD owns messaging. */
   toast(text, kind = 'info') {
     const inRun = ['running', 'dying', 'reviving'].includes(this.game?.state);
-    if (inRun && typeof HUD.notify === 'function') { HUD.notify(text); return; }
-    if (inRun && typeof HUD.toast === 'function') { HUD.toast(text); return; }
+    if (inRun) { Notify.push({ kind: kind === 'warn' ? 'danger' : kind === 'ok' ? 'success' : 'info', text }); return; } // in a run the messaging queue owns the screen
     const el = this.el.snackbar;
     el.className = 'ui snackbar' + (kind === 'warn' ? ' warn' : '');
     el.innerHTML = icon(kind === 'warn' ? 'alert' : kind === 'ok' ? 'check' : 'info') + '<span>' + esc(text) + '</span>';
@@ -659,7 +659,3 @@ const META = {
   },
 };
 Object.assign(UI, META);
-// aliases kept for callers in game.js (in-run HUD)
-UI.combo = (st) => HUD.combo(st); UI.hud = (o) => HUD.hud(o); UI.banner = (k, a, l) => HUD.banner(k, a, l);
-UI.hit = () => HUD.hit(); UI.flash = () => HUD.flash(); UI.powerups = (l) => HUD.powerups(l); UI.bossBar = (b, g) => HUD.bossBar(b, g);
-UI.thirst = (v) => HUD.thirst(v); UI.windowPrompt = (k) => HUD.windowPrompt(k); UI.laneHint = (l) => HUD.laneHint(l);
