@@ -8,7 +8,7 @@
   try {
     document.getElementById('btn-daily-close')?.click();
     localStorage.removeItem('hk_save'); G.store.load();
-    G.startRun('endless', 0); G.selectBlessing(G.blessingOffer[0]); step(0.5);
+    G.startRun('endless', 0); G.selectBlessing(G.blessingOffer[0]); G.graceT = 1e9; step(0.5); // HUD behaviour only: no random death
     // digits
     const s = G.store.data.settings; s.digits = 'en'; UI.applyAccessibility();
     HUD.hud({ score: 1234, coins: 5, dist: 99, khanNum: 'x', khanName: 'y', khanFrac: 0.5, khan: 0 });

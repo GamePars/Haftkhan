@@ -24,8 +24,10 @@
       check('audio: boss part is on during the trial', !!G.boss && A.boss === true, { boss: !!G.boss, audioBoss: A.boss });
       const bossLvl = A._bossLevel(); check('audio: boss part level rises with intensity', bossLvl > 0.4, bossLvl);
       G.winEncounter(); check('audio: boss part is off after the win', A.boss === false);
-      G.khan = 3; G.zoneDist = 0; G.encounterDone = false; G.enterKhan(); await wait(100);
-      check('audio: a new khan crossfades to its own suite', A.zone === 3 && A.layers.length >= 2, { zone: A.zone, layers: A.layers.length });
+      G.khan = 3; G.zoneDist = 0; G.encounterDone = false;
+      R.khan3 = { before: { zone: A.zone, scene: A.scene, playing: A.playing, ctx: !!A.ctx, state: A.ctx && A.ctx.state, layers: A.layers.map((L) => L.zone + (L.fading ? 'f' : '')) } };
+      G.enterKhan(); R.khan3.afterSwap = A.layers.map((L) => L.zone + (L.fading ? 'f' : '')); await wait(100); R.khan3.afterWait = A.layers.map((L) => L.zone + (L.fading ? 'f' : ''));
+      check('audio: a new khan crossfades to its own suite', A.zone === 3 && R.khan3.afterSwap.length >= 2, { zone: A.zone, layers: R.khan3.afterSwap }); // judged at the swap: fades run on audio time, which jumps when software GL stalls the page
       await wait(2700); // the crossfade runs on audio time
       check('audio: the previous khan layer is disposed after the crossfade', A.layers.length === 1, A.layers.length);
       const before = A.stats.notes, errBefore = R.errors.length; A.ui('tab'); A.ui('open'); A.play('click'); A.play('coin'); await wait(200);

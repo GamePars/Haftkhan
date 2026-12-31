@@ -26,6 +26,14 @@ npm run build && npm run seed:products && npm start  # http://localhost:8787
 localStorage.setItem('hk_api_base', 'http://localhost:8787')
 ```
 
+## چه چیزی در ۲٫۲ جدید است
+
+- **UI/UX بازطراحی‌شده**: سیستم طراحی + ۵ فونت فارسی (لاله‌زار، استعداد، وزیرمتن، مرکزی، نستعلیق)، آیکون‌های SVG، همهٔ صفحه‌ها (خانه، نقشهٔ خان‌ها، برکت، توقف، نتایج، رستم‌نامه، فروشگاه، تنظیمات، …) و چیدمان landscape/تبلت. `src/ui/`
+- **HUD آرام و صف پیام**: در هر لحظه یک متن، نشانه‌های لاین روی جاده، کارت‌های آموزش با تندِ حرکت، بازشدن‌ها در فید نتایج. `src/ui/notify-queue.js`, `src/ui/hud.js`, `src/ui/notify.js`
+- **سه‌بعدی با Blender**: رستم و رخش و ۹ کاراکتر rigged (`assets/models/characters/`, `blender/characters/`)، ۶۷ مدل محیط و مانع، رگِ نور هر خان، آسمان، سنگ‌فرش (`assets/models/props/`, `blender/world/`).
+- **صدا**: موتور موسیقی مولّد روی مقام‌های ایرانی با سوئیت هر خان و سبک تصادفی/حماسی/آرام (`src/core/audio/`).
+- جزئیات و محدودیت‌ها: `CHANGELOG-2.2.0.fa.md` و سند طراحی `docs/design/ART_UX_BIBLE_2.2.md` و `docs/design/AUDIO_2.2.md`.
+
 ## چه چیزی در ۲٫۱ جدید است
 
 - **کمپین و بی‌پایان**: هفت خان به‌ترتیب با ایست بازرسی، نقشهٔ خان‌ها، و حالت بی‌پایان با چرخه.
@@ -37,12 +45,18 @@ localStorage.setItem('hk_api_base', 'http://localhost:8787')
 ## آزمون
 
 ```bash
-cd game && node --test test/*.test.js             # ۳۴ تست واحد منطق خالص
-# سناریوهای سرتاسری مرورگر بدون‌سرور (نیاز به بیلد وب سرو‌شده روی http://127.0.0.1:8765):
-python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_e2e.js          # ۶۴ بررسی
-python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_traffic4.js     # انصاف ترافیک، هر خان ۶۰ ثانیه
+cd game && node --test test/*.test.js             # ۵۲ تست واحد (منطق خالص + صف پیام + موتور صدا)
+# سناریوهای مرورگر بدون‌سر (نیاز به بیلد وب سرو‌شده؛ اینجا http://127.0.0.1:8765 — یک بیلد بگیرید و با scripts/qa/serve.py سرو کنید):
+python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_e2e.js            # ۵۸ بررسی سرتاسری
+python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_hud.js            # ۲۶ بررسی HUD و پیام‌رسانی
+python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_audio_smoke.js   # ۲۲ بررسی سیم‌کشی صدا
+python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_traffic4.js      # انصاف ترافیک، هر خان ۶۰ ثانیه
 python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_soak.js --init "window.__soakMinutes=4"
-python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_shots.js --shots-dir /tmp/shots
+python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_budget.js          # فراخوانی‌های رسم و مثلث‌ها
+python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_shots_screens.js --shots-dir /tmp/shots   # اسکرین‌شات صفحه‌ها
+python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8765/index.html --js-file scripts/qa/t_shots_run.js --shots-dir /tmp/shots      # اسکرین‌شات HUD
+# مدل‌های Blender: python3 blender/characters/build_all.py [hero lion …] · python3 blender/world/build_all.py
+# پیش‌نمایش GLB درون‌موتور: python3 scripts/preview_glb.py --glb game/src/assets/models/characters/hero.glb --port 5199 --out /tmp/prev
 ```
 
 ```bash
