@@ -51,7 +51,7 @@ export class Game {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1500);
-    this.camPos = new THREE.Vector3(0, 5.3, 8.6); this.camLook = new THREE.Vector3(0, 0.9, -14); this.fov = 60;
+    this.camPos = new THREE.Vector3(4.27, 1.7, -7.0); this.camLook = new THREE.Vector3(0, 1.45, 0); this.fov = 36; // = the menu showcase camera, so the first frame is already framed
     this.world = new World(this.scene, this.quality);
     Notify.init(this); // messaging service needs the scene (lane decals) before the first resetRun()
     this.audio = new AudioEngine(s);
@@ -131,7 +131,7 @@ export class Game {
     this.thirst = 100; this.thirstActive = false; this.victoryT = 0; this.won = false; this.completed = false;
     this.khan = -1; this.zoneDist = 0; this.lap = 0; this.deathCause = 'obstacle'; this.summary = null;
     this.reactT = 0; this.reactKind = ''; this.ropeT = 0; this.hintT = 0;
-    this.slowT = 0; this.coachKind = ''; this.bossBarDelay = 0; Notify.reset();
+    this.slowT = 0; this.coachKind = ''; this.bossBarDelay = 0; this.camDip = 0; this.camRoll = 0; Notify.reset();
     for (const s of this.slots) { this.clearSlot(s); }
     for (const c of this.coins) c.active = false;
     for (const w of this.waters) w.active = false;
@@ -390,11 +390,12 @@ export class Game {
       if (this.fly <= 0) this.descending = true;
     } else if (this.descending) {
       this.y += (0 - this.y) * Math.min(1, dt * 2.2); this.vy = -3;
-      if (this.y < 0.06) { this.y = 0; this.vy = 0; this.grounded = true; this.descending = false; this.graceT = 1.0; this.audio.play('land'); }
+      if (this.y < 0.06) { this.y = 0; this.vy = 0; this.grounded = true; this.descending = false; this.graceT = 1.0; this.audio.play('land'); if (!this.reducedMotion) this.camDip = 0.1; }
     } else if (!this.grounded) {
       this.vy -= (this.vy > 0 ? G_UP : G_DOWN) * dt; this.y += this.vy * dt;
       if (this.y <= 0) {
-        this.y = 0; this.vy = 0; this.grounded = true; this.audio.play('land');
+        const impact = -this.vy;
+        this.y = 0; this.vy = 0; this.grounded = true; this.audio.play('land'); if (!this.reducedMotion) this.camDip = Math.min(0.16, 0.04 + impact * 0.01);
         if (this.duckQueued) { this.duckQueued = false; this.duckT = 0.6; }
         if (this.jumpBuf > 0) { this.jumpBuf = 0; this.jump(); }
       }
@@ -1100,21 +1101,22 @@ export class Game {
     if (this._camOverride) { [px, py, pz, lx, ly, lz, fov] = this._camOverride; this.camPos.set(px, py, pz); this.camLook.set(lx, ly, lz); this.camera.position.copy(this.camPos); this.camera.lookAt(this.camLook); this.camera.fov = fov; this.camera.updateProjectionMatrix(); return; }
     const portrait = this.camera.aspect < 1;
     if (this.state === 'menu') {
-      const a = 2.3 + Math.sin(this.t * 0.22) * 0.35;
-      const r = portrait ? 8.2 : 7.4;
-      px = Math.sin(a) * r; py = 2.6; pz = Math.cos(a) * r;
-      lx = 0; ly = 1.5; lz = 0; fov = portrait ? 46 : 44;
+      // hero showcase: a slow drift on the front-right three-quarter, hero framed slightly above the centre
+      const a = Math.PI - 0.55 + Math.sin(this.t * 0.17) * 0.18, r = portrait ? 8.2 : 7.6; // front-right three-quarter
+      px = Math.sin(a) * r; py = 1.7 + Math.sin(this.t * 0.11) * 0.12; pz = Math.cos(a) * r;
+      lx = 0; ly = 1.45; lz = 0; fov = portrait ? 36 : 34;
     } else if (this.state === 'dying' || this.state === 'over' || this.state === 'reviving') {
-      px = this.x * 0.5 + 3.4; py = 3.8; pz = 6.8; lx = this.x; ly = 1.4; lz = 1.0; fov = portrait ? 58 : 62;
+      px = this.x * 0.5 + 2.9; py = 2.5; pz = 5.4; lx = this.x; ly = 1.3; lz = 0.6; fov = portrait ? 56 : 60;
     } else if (this.state === 'victory') {
-      const a = -0.9 + this.victoryT * 0.5; px = this.x + Math.sin(a) * 5.5; py = 2.6; pz = Math.cos(a) * 5.5; lx = this.x; ly = 1.8; lz = 0; fov = portrait ? 55 : 60;
+      const a = -0.8 + this.victoryT * 0.45; px = this.x + Math.sin(a) * 4.8; py = 2.2; pz = Math.cos(a) * 4.8; lx = this.x; ly = 1.7; lz = 0; fov = portrait ? 54 : 58;
     } else {
-      const k = portrait ? 1 : 1.02;
-      const off = portrait ? 1.35 : 1.6;
-      px = this.x * 0.4 + off; py = (5.3 + this.y * 0.45) * k; pz = 8.6 * k;
-      lx = this.x * 0.5 + off * 0.25; ly = 0.9 + this.y * 0.95; lz = -14;
-      fov = (portrait ? 60 : 64) + (this.store.data.settings.dynFov && !this.reducedMotion ? Math.max(0, this.speed - 15) * 0.25 : 0);
+      // chase cam: low and close so the hero fills the lower third and the road vanishes high
+      const off = portrait ? 0.7 : 0.95;
+      px = this.x * 0.42 + off; py = 3.35 + this.y * 0.35 - this.camDip * 0.5; pz = (portrait ? 6.6 : 7.0) + Math.max(0, this.speed - 14) * 0.03;
+      lx = this.x * 0.5 + off * 0.3; ly = 1.55 + this.y * 0.8; lz = -13;
+      fov = (portrait ? 66 : 60) + (this.store.data.settings.dynFov && !this.reducedMotion ? Math.max(0, this.speed - 15) * 0.3 : 0);
     }
+    if (this.camDip > 0) this.camDip = Math.max(0, this.camDip - dt * 0.9);
     const kk = Math.min(1, dt * (this.state === 'menu' ? 2.5 : 5));
     _v.set(px, py, pz); this.camPos.lerp(_v, kk);
     _v.set(lx, ly, lz); this.camLook.lerp(_v, kk);
@@ -1122,6 +1124,9 @@ export class Game {
     const s = (this.store.data.settings.shake && !this.reducedMotion) ? this.shake * this.shake * 0.35 : 0;
     this.camera.position.set(this.camPos.x + (Math.random() - 0.5) * s, this.camPos.y + (Math.random() - 0.5) * s, this.camPos.z);
     this.camera.lookAt(this.camLook);
+    // steering: a hint of roll toward the lane being taken
+    this.camRoll += (((this.state === 'running' && !this.reducedMotion) ? (this.x - LANES[this.lane]) * 0.045 : 0) - this.camRoll) * Math.min(1, dt * 6);
+    if (Math.abs(this.camRoll) > 1e-4) this.camera.rotateZ(this.camRoll);
     this.fov += (fov - this.fov) * Math.min(1, dt * 3);
     if (Math.abs(this.camera.fov - this.fov) > 0.05) { this.camera.fov = this.fov; this.camera.updateProjectionMatrix(); }
   }
