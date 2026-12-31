@@ -60,9 +60,9 @@ export const ZONE_MOODS = [
     density: 0.8, energy: 0.85, lilt: 0.2, rest: 0.12, rangeLow: 3, rangeHigh: 8, orn: ORN(0.3, 0.05, 0.1, 0.5, 0.35, 0.2),
   },
   { // 7 غارِ دیو سپید — dark, heavy: low choir-like pad, big slow drums
-    id: 'div', name: 'غارِ دیو سپید', ist: 0, register: 0.5, meters: ['4/4', '6/8', '4/4'], bpm: [54, 68], tempo: 1,
-    lead: ['tar', 'strings', 'santur'], leadLevel: 0.8, accomp: 'sparse', accompLevel: 0.4, pad: 'choir', padLevel: 0.6,
-    drone: 0.45, bass: 0.45, bassMode: 'long', brass: 0.2, celesta: 0, harp: 0, drums: [{ kind: 'big', level: 0.65 }, { kind: 'tombak', level: 0.15 }],
+    id: 'div', name: 'غارِ دیو سپید', ist: 0, register: 1, meters: ['4/4', '6/8', '4/4'], bpm: [54, 68], tempo: 1,
+    lead: ['tar', 'strings', 'santur'], leadLevel: 1.0, accomp: 'sparse', accompLevel: 0.45, pad: 'choir', padLevel: 0.5,
+    drone: 0.3, bass: 0.3, bassMode: 'long', brass: 0.2, celesta: 0.14, harp: 0, drums: [{ kind: 'big', level: 0.5 }, { kind: 'tombak', level: 0.15 }], // lead in the mid register, choir/drone/bass low, icy celesta: readable on phone speakers
     density: 0.35, energy: 0.2, lilt: 0.3, rest: 0.4, rangeLow: 4, rangeHigh: 6, orn: ORN(0.12, 0.2, 0.45, 0.08, 0.25, 0.6),
   },
 ];

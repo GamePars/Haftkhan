@@ -128,7 +128,7 @@ export class MusicLayer {
       const tones = padChord(this.maqam, bass);
       const choir = p.mood.pad === 'choir';
       const inst = choir ? 'choir' : 'strings';
-      for (let i = 0; i < tones.length; i++) { const d = tones[i]; this.push({ t: t0, inst, bus: 'pad', hz: this.hz(d, choir ? 0.25 : 0.5), dur: 2 * this.barDur + 0.6, vel: p.levels.pad * (i === 0 ? 1 : 0.7) * (0.9 + this.energy * 0.1), opts: { cutoff: 700 + this.energy * 900, vib: true } }); }
+      for (let i = 0; i < tones.length; i++) { const d = tones[i]; this.push({ t: t0, inst, bus: 'pad', hz: this.hz(d, 0.5), dur: 2 * this.barDur + 0.6, vel: p.levels.pad * (i === 0 ? 1 : 0.7) * (0.9 + this.energy * 0.1), opts: { cutoff: 700 + this.energy * 900, vib: true } }); }
       if (choir && r.chance(0.5)) this.push({ t: t0, inst: 'strings', bus: 'pad', hz: this.hz(bass + 7, 0.5), dur: 2 * this.barDur + 0.6, vel: p.levels.pad * 0.5, opts: { cutoff: 600, vib: true } });
     }
     if (p.levels.drone > 0.01 && n % 8 === 0) {
