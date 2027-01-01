@@ -97,7 +97,7 @@ export function createSfx(kit, ctx, outs, rng = Math.random) {
       const o = H.osc(kit.W.santurSoft, 400, t, t + 0.3), g = H.gain(0); o.frequency.exponentialRampToValueAtTime(180, t + 0.25); H.perc(g.gain, t, 0.003, 0.2, t + 0.3); o.connect(g); g.connect(c.g); mk(c, [o, g], t + 0.35); }), // rope twang
     // ---- 2.3 feedback ----
     hit: cue(0.08, 0.73, (c, t) => { tone(c, t, 190 * jit(), 95, 0.07, 0.5); sweep(c, t, 0.03, 2200, 1400, 0.35, 1.4); }), // light impact: mid thok + click
-    hitBig: cue(0.25, 0.5, (c, t) => { drum(c, 'davul', 'timpani', t, 0.9); boom(c, t, 95, 40, 0.3, 0.5, 300, 0.8); tone(c, t, 1310, 1300, 0.35, 0.05); }, { duck: true }), // heavy impact
+    hitBig: cue(0.25, 0.44, (c, t) => { drum(c, 'davul', 'timpani', t, 0.9); boom(c, t, 95, 40, 0.3, 0.5, 300, 0.8); tone(c, t, 1310, 1300, 0.35, 0.05); }, { duck: true }), // heavy impact
     weakpoint: cue(0.3, 0.85, (c, t) => { plucks(c, t, [11, 14], 0.07, 0.5, 0.7, I.celesta); shim(c, t, 0.35, 0.06); sweep(c, t, 0.3, 3000, 7000, 0.05, 0.9, 'highpass', 0.05); }), // window open
     miss: cue(0.08, 1.0, (c, t) => { tone(c, t, 230 * jit(), 150, 0.11, 0.3, 'triangle'); sweep(c, t, 0.03, 900, 600, 0.2, 1.2); }), // soft wrong
     phase: cue(0.4, 0.44, (c, t) => { drum(c, 'davul', 'timpani', t, 1); drum(c, 'davul', 'timpani', t + 0.18, 0.7); horn(c, t + 0.02, 0, 0.25, 0.5, 0.9); mk(c, [], I.wind.play(c.g, t, 0, 0.5, 0.9, { riser: true })); }, { duck: true }), // boss phase change

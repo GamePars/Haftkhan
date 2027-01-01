@@ -276,7 +276,7 @@ untouched 2.2 engine, top level = 2.3).
 | reveal | sfx | -12.7 | -12.7 | 1.24 | 350 | Yazdan light: tone pairs + shimmer |
 | capture | sfx | -13.9 | -13.9 | 0.28 | 386 | rope twang |
 | hit | sfx | -12.4 | -12.4 | 0.05 | 196 | light impact: mid thok + click |
-| hitBig | sfx | -6.5 | -6.5 | 1.31 | 73 | heavy impact: timpani + noise + ring |
+| hitBig | sfx | -8.2 | -8.2 | 1.27 | 73 | heavy impact: timpani + noise + ring |
 | weakpoint | sfx | -15.6 | -15.6 | 1.02 | 2669 | window open: celesta pair + rising sparkle |
 | miss | sfx | -14.9 | -14.9 | 0.09 | 215 | soft wrong: muted low thud |
 | phase | sfx | -8.0 | -8.0 | 1.55 | 93 | boss phase: timpani + horn swell + riser |
