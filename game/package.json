@@ -1,7 +1,7 @@
 {
   "name": "haft-khan",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "هفت‌خان — رستم و رخش در راه مازندران (3D endless runner)",
   "type": "module",
   "scripts": {
