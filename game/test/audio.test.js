@@ -13,6 +13,8 @@ import { DEFAULT_SAVE, SAVE_VERSION } from '../src/core/storage.js';
 import { VoiceTable, CATEGORY, CoinArp, CUE_RULES, POLYPHONY } from '../src/core/audio/voices.js';
 import { AmbienceGen, AMBIENCE, MAX_EVENTS_PER_SEC } from '../src/core/audio/ambience.js';
 import fs from 'node:fs';
+import { SFX_NAMES, UI_NAMES, STINGER_NAMES, CUE_PEAK, COIN_LEVEL } from '../src/core/audio/sfx.js';
+import { BUSES, MIX, ZONE_TRIM, SCENES } from '../src/core/audio.js';
 
 test('seeded rng: a seed reproduces its stream, forks are independent', () => {
   const a = createRng(42), b = createRng(42), c = createRng(43);
@@ -305,6 +307,22 @@ test('engine: graph nodes never shadow API methods (regression: a `this.ui` gain
   assert.equal(U.stolen, before, 'UI voices never steal pickups (higher category, own polyphony)');
   assert.equal(POLYPHONY.ambient, 4, 'ambient one-shots have their own small polyphony (the generator also caps them at 3/s)');
   assert.ok(CATEGORY.ui > CATEGORY.feedback && CATEGORY.feedback > CATEGORY.pickup && CATEGORY.pickup > CATEGORY.ambient, 'priority order');
+});
+
+test('mix spec invariants (2.3): every cue has a rule and a nominal peak, the coin is a pickup, buses and ceilings are declared', () => {
+
+  assert.equal(SFX_NAMES.length, 36, '24 cues of 2.1/2.2 + 12 new');
+  for (const n of SFX_NAMES) { assert.ok(CUE_RULES[n], `${n}: rule`); assert.ok(CUE_PEAK[n] > 0 && CUE_PEAK[n] <= 1, `${n}: nominal peak`); }
+  for (const n of UI_NAMES) assert.equal(CUE_RULES[n].cat, 'ui', `${n}: ui category`);
+  for (const n of STINGER_NAMES) assert.equal(CUE_RULES['stinger:' + n].cat, 'stinger', `${n}: stinger category`);
+  assert.equal(CUE_RULES.coin.cat, 'pickup'); assert.equal(CUE_RULES.coin2.cat, 'pickup'); assert.ok(Math.abs(CUE_RULES.coin.gap - 0.125) < 1e-9, 'hard limit 8 coin voices/s');
+  assert.ok(COIN_LEVEL < 0.5, 'the coin is quiet by construction');
+  for (const heavy of ['roar', 'fire', 'smash', 'caught', 'hitBig']) assert.ok(CUE_RULES[heavy].duck, `${heavy} ducks the music`);
+  for (const light of ['coin', 'coin2', 'click', 'tab', 'success', 'collect']) assert.ok(!CUE_RULES[light].duck, `${light} never ducks the music`);
+  assert.ok(POLYPHONY.ui >= 4 && POLYPHONY.feedback >= 6 && POLYPHONY.pickup >= 4 && POLYPHONY.ambient <= 4 && POLYPHONY.total <= 24, 'polyphony bounds');
+  assert.deepEqual(BUSES, ['music', 'sfx', 'ambient', 'ui']); assert.ok(MIX.duckDb <= 4 && MIX.ceiling < 1 && MIX.boss <= 0.7, 'duck depth, ceiling, boss trim');
+  for (const z of [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6]) assert.ok(ZONE_TRIM[z] > 0, `trim for context ${z}`);
+  assert.deepEqual(SCENES, ['menu', 'run', 'codex', 'end']);
 });
 
 test('reverb impulse: unit energy, decays, stereo', () => {
