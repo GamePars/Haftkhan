@@ -24,6 +24,7 @@ const SKINS = [
   { id: 'simorgh', name: 'رستمِ سیمرغ', desc: 'جامهٔ فیروزه‌ای به یادِ پرِ سیمرغ', price: 40, sw: '#7be0c8' },
 ];
 const CHAR_ICON = ['helmet', 'horse', 'skull', 'feather', 'crown', 'lasso', 'spear'];
+const FEED_MAX = 5;
 const META_TITLE = { rakhsh: 'رخش', upgrades: 'رستم‌نامه', missions: 'مأموریت‌ها', codex: 'شاهنامه‌نامه', shop: 'فروشگاه', leaderboard: 'جدول امتیازها', settings: 'تنظیمات', account: 'حساب کاربری' };
 // The four `data-tab` keys the QA contract counts (t_e2e.js); titles and the reading sections live in codex-content.js.
 const CODEx_TABS = [['khans', 'هفت‌خان'], ['chars', 'پهلوانان و شخصیت‌ها'], ['beasts', 'موجودات اسطوره‌ای'], ['treasure', 'گنجینه']];
@@ -93,7 +94,11 @@ export const UI = {
     this.tap(this.el['btn-mode-close'], () => { this.closeSheets(); this.showScreen('menu'); }, 'close');
     this.tap(this.el['btn-map-close'], () => { this.showScreen('menu'); this.refreshMeta(); }, 'close');
     this.tap(this.el['btn-blessing-back'], () => g.cancelBlessing(), 'close');
-    this.tap(this.el['btn-again'], () => g.startRun(), 'open');
+    this.tap(this.el['btn-again'], () => { if (this._finale) g.startRun('campaign', 0); else g.startRun(); }, 'open');
+    // «راه پیش رو» on the end-of-game screen: endless / a fresh campaign / the codex
+    this.el['over-done'].addEventListener('click', (e) => { const b = e.target.closest('#over-feed-more'); if (!b) return; this.sfx('click'); this.el['over-done'].querySelectorAll('.feed-item.extra').forEach((x) => x.classList.remove('extra')); b.remove(); });
+    this.el['finale-path'].addEventListener('click', (e) => { const b = e.target.closest('[data-fin]'); if (!b) return; this.sfx('open');
+      if (b.dataset.fin === 'endless') g.startRun('endless'); else if (b.dataset.fin === 'again') g.startRun('campaign', 0); else this.openMeta('codex'); });
     this.tap(this.el['btn-menu'], () => g.toMenu(), 'close');
     this.tap(this.el['btn-menu2'], () => g.toMenu(), 'close');
     this.tap(this.el['btn-resume'], () => g.resume());
@@ -137,8 +142,9 @@ export const UI = {
   },
   closeSheets() { this.el['screen-mode'].classList.add('hidden'); this.el['screen-profile'].classList.add('hidden'); },
   closeMeta() {
+    const wasCodex = this.el['meta-title'].textContent === META_TITLE.codex;
     this.el['screen-meta'].classList.add('hidden');
-    if (this.game.state === 'menu') this.refreshMeta();
+    if (this.game.state === 'menu') { if (wasCodex) this.game.audio?.setScene?.('menu'); this.refreshMeta(); }
   },
   showProfile() { this.closeSheets(); this.renderProfile(); this.el['screen-profile'].classList.remove('hidden'); },
 
@@ -146,7 +152,8 @@ export const UI = {
   nextCampaignKhan() {
     const c = this.game.store.data.campaign;
     const next = c.cleared.findIndex((v) => !v);
-    return next >= 0 && next < c.unlocked ? next : Math.min(KHAN_COUNT - 1, c.unlocked - 1);
+    if (next === -1) return 0; // every khan cleared: a new journey starts from khan 1
+    return next < c.unlocked ? next : Math.min(KHAN_COUNT - 1, c.unlocked - 1);
   },
   pipsHtml(cleared, unlocked, extra = '') {
     return '<span class="pips ' + extra + '">' + cleared.map((v, i) => '<i class="' + (v ? 'on' : i < unlocked ? 'open' : '') + '"></i>').join('') + '</span>';
@@ -182,12 +189,13 @@ export const UI = {
     this.setText('profile-sub', complete ? 'هفت‌خان فتح شد' : 'در خان ' + KHAN_ORD[this.nextCampaignKhan()]);
     // campaign strip + CTA
     const next = this.nextCampaignKhan();
-    this.setText('menu-campaign', complete ? 'هفت‌خان فتح شد — سفر تازه از خان ' + KHAN_ORD[next] : 'خان ' + KHAN_ORD[next] + ' — ' + ZONES[next].name);
+    this.setText('menu-campaign', complete ? 'هفت‌خان فتح شد' : 'خان ' + KHAN_ORD[next] + ' — ' + ZONES[next].name);
+    this.setText('menu-campaign-progress', complete ? 'سفر تازه از خان اول' : n(cleared) + ' از ' + n(KHAN_COUNT) + ' خان');
     const pips = this.el['menu-pips'], pk = c.cleared.join('') + '|' + c.unlocked;
     if (pips.dataset.k !== pk) { pips.dataset.k = pk; pips.innerHTML = this.pipsHtml(c.cleared, c.unlocked); }
     const firstRun = !d.records.runs && !cleared;
     this.setText('cta-main', firstRun ? 'آغاز سفر' : complete ? 'سفر تازه' : 'ادامهٔ سفر');
-    this.setText('cta-sub', firstRun ? '' : '— خان ' + KHAN_ORD[next]);
+    this.setText('cta-sub', firstRun || complete ? '' : 'خان ' + KHAN_ORD[next]);
     // profile sheet stats (kept ids)
     this.setText('menu-best', ns(d.records.best));
     this.setText('menu-khan', d.records.khanBest ? 'خان ' + KHAN_ORD[(d.records.khanBest - 1) % 7] : '—');
@@ -208,7 +216,7 @@ export const UI = {
     const d = this.game.store.data, c = d.campaign;
     const cleared = c.cleared.filter(Boolean).length, next = this.nextCampaignKhan();
     this.el['mode-campaign-desc'].textContent = cleared === 0 ? 'هفت خان پیاپی؛ هر خان آزمونی دارد و از همان‌جا که مانده‌ای ادامه می‌دهی.' : 'از خان ' + KHAN_ORD[next] + ' ادامه بده؛ ' + n(cleared) + ' خان از ' + n(KHAN_COUNT) + ' فتح شده.';
-    this.el['mode-campaign-meta'].textContent = cleared === KHAN_COUNT ? 'کمپین کامل شد — می‌توانی دوباره سفر کنی' : n(KHAN_COUNT - cleared) + ' خان باقی‌مانده';
+    this.el['mode-campaign-meta'].textContent = cleared === KHAN_COUNT ? 'هفت‌خان فتح شد — سفر تازه از خان اول' : n(KHAN_COUNT - cleared) + ' خان باقی‌مانده';
     this.el['mode-campaign-pips'].innerHTML = this.pipsHtml(c.cleared, c.unlocked).replace('class="pips ', 'class="pips lg ');
     this.el['mode-endless-meta'].textContent = 'بهترین امتیاز بی‌پایان: ' + ns(d.records.best);
     this.closeSheets();
@@ -326,9 +334,13 @@ export const UI = {
     const g = this.game, el = this.el;
     const zi = clamp(s.khan ?? 0, 0, 6), cause = s.won || s.completed ? null : (DEATH_CAUSES[s.cause] || DEATH_CAUSES.obstacle);
     const mode = s.mode || g.mode;
-    el['over-done'].innerHTML = '';
+    el['over-done'].innerHTML = ''; el['over-stats'].classList.remove('cols-3');
     const reveal = (ids, on) => ids.forEach((id) => el[id].classList.toggle('hidden', !on));
     el['over-scroll'].classList.toggle('reviving', !!s.reviveOnly);
+    if (s.completed && !s.reviveOnly) { this.finale(s); return; }
+    this._finale = false;
+    el['over-scroll'].classList.remove('finale-mode'); el['screen-over'].classList.remove('finale');
+    reveal(['finale-stage', 'finale-trail', 'finale-verse', 'finale-beat', 'finale-journey', 'finale-unlocks', 'finale-path'], false);
     if (s.reviveOnly) {
       el['over-title'].textContent = s.causeTitle || cause?.title || 'سفر به پایان رسید';
       el['over-sub'].textContent = 'یک فرصت برای ادامهٔ سفر داری';
@@ -341,7 +353,7 @@ export const UI = {
       this.showScreen('over');
       return;
     }
-    el['btn-again'].classList.remove('hidden');
+    el['btn-again'].classList.remove('hidden'); el['btn-again'].innerHTML = icon('refresh') + 'دوباره';
     el['over-revive'].classList.toggle('hidden', !s.canRevive);
     reveal(['over-score-box', 'over-stats', 'over-detail'], true);
     const score = s.score ?? g.score(), best = s.best ?? g.store.data.records.best;
@@ -373,7 +385,7 @@ export const UI = {
     (s.feed || []).forEach((it) => { const t = String(it.text || ''); if (!t || seen.has(t)) return; seen.add(t); items.push({ icon: FEED_ICON[it.icon] || it.icon || 'sparkle', text: t, tag: it.tag || '', cls: it.kind === 'achievement' ? 'gold' : it.kind === 'bond' ? 'rose' : '' }); });
     (s.done || []).forEach((d) => { if (!d?.def || seen.has(d.def.text)) return; seen.add(d.def.text); items.push({ icon: 'scroll', text: d.def.text, tag: '+' + n(d.def.reward) + ' سکه' }); });
     (s.achievements || []).forEach((x) => { if (seen.has(x.name)) return; seen.add(x.name); items.push({ icon: 'trophy', text: 'دستاورد: ' + x.name, tag: '+' + n(x.gems) + ' گوهر', cls: 'gold' }); });
-    el['over-done'].innerHTML = items.map((it) => '<div class="feed-item ' + it.cls + '">' + icon(it.icon) + '<span>' + esc(it.text) + '</span>' + (it.tag ? '<span class="tag ' + (it.cls === 'gold' ? 'gold' : 'teal') + '">' + it.tag + '</span>' : '') + '</div>').join('');
+    el['over-done'].innerHTML = this.feedHtml(items);
     reveal(['over-feed-section'], items.length > 0);
     if (s.next) {
       el['over-next'].innerHTML = icon(NEXT_ICON[s.next.kind] || 'compass') + '<span class="n-body"><b>هدف بعدی</b><span>' + esc(s.next.text) + '</span></span>' + icon('chevron-left', 'chev');
@@ -385,6 +397,65 @@ export const UI = {
     reveal(['over-fact'], true);
     this.showScreen('over');
     this.refreshMeta();
+  },
+  /** «در این سفر» list: at most FEED_MAX rows are shown at once; the rest sit behind «نمایش همه». */
+  feedHtml(items) {
+    return items.map((it, k) => '<div class="feed-item' + (k >= FEED_MAX ? ' extra' : '') + ' ' + it.cls + '">' + icon(it.icon) + '<span>' + esc(it.text) + '</span>' + (it.tag ? '<span class="tag ' + (it.cls === 'gold' ? 'gold' : 'teal') + '">' + it.tag + '</span>' : '') + '</div>').join('') +
+      (items.length > FEED_MAX ? '<button class="btn ghost block" type="button" id="over-feed-more" aria-expanded="false">' + icon('chevron-down') + 'نمایش همه (' + n(items.length) + ')</button>' : '');
+  },
+  /** «پایان سفر» — the campaign-complete results screen: a staged reveal (see style.css §4.7b).
+   *  Stage order: brand mark → the seven-khan trail lights up → title + verse → the story beat → this run's stats →
+   *  the whole journey's record → what was unlocked → the path forward. Ids over-title / over-sub / over-stats /
+   *  over-detail / over-tip / over-next / over-done / btn-again / btn-menu2 keep working for the e2e suite. */
+  finale(s) {
+    const g = this.game, el = this.el, d = g.store.data;
+    this._finale = true;
+    el['over-scroll'].classList.add('finale-mode'); el['screen-over'].classList.add('finale');
+    el['over-title'].textContent = 'هفت‌خان فتح شد';
+    el['over-sub'].textContent = 'مازندران آزاد شد — کی‌کاووس بینا شد';
+    el['over-ornament'].innerHTML = icon('crown');
+    // the trail: seven medallions along a winding path; pathLength=100 keeps the draw animation scale-free
+    const W = 100, H = 132, pts = ZONES.map((_, i) => ({ x: 7 + i * (86 / 6), y: i % 2 ? H - 32 : 32 }));
+    const path = pts.slice(1).map((p, i) => 'M' + pts[i].x.toFixed(2) + ' ' + pts[i].y + 'C' + ((pts[i].x + p.x) / 2).toFixed(2) + ' ' + pts[i].y + ' ' + ((pts[i].x + p.x) / 2).toFixed(2) + ' ' + p.y + ' ' + p.x.toFixed(2) + ' ' + p.y).join('');
+    el['finale-trail'].innerHTML = '<svg viewBox="0 0 100 132" preserveAspectRatio="none" aria-hidden="true"><path d="' + path + '" pathLength="100"/><path class="lit" d="' + path + '" pathLength="100"/></svg>' +
+      ZONES.map((z, i) => '<span class="fm' + (i === 6 ? ' last' : '') + ' lit" style="left:' + pts[i].x + '%;top:' + (pts[i].y / H * 100).toFixed(1) + '%;--i:' + i + '" title="' + esc(z.name) + '">' + icon(KHAN_ICON[i]) + '<i class="fm-n">' + n(i + 1) + '</i></span>').join('');
+    el['finale-verse'].textContent = (KHAN_CARDS[6].verse2 || '').replace(/\s*\|\s*/, ' | ');
+    el['finale-beat'].innerHTML = icon('sun') + '<div class="fb-body"><b>کی‌کاووس بینا شد</b><span>' + esc(FACTS.find((f) => f.includes('سه قطره')) || ZONES[6].lore) + '</span></div>';
+    // this run
+    const a = s.actions || { jumps: 0, ducks: 0, dodges: 0, counters: 0, perfects: 0 };
+    el['over-score'].textContent = ns(s.score ?? g.score());
+    el['over-stats'].innerHTML = this.statHtml('امتیاز این سفر', ns(s.score ?? g.score()), 'star', true) + this.statHtml('مسافت این سفر', ns(s.dist ?? Math.floor(g.dist)), 'route', false, 'متر') + this.statHtml('سکهٔ این سفر', n(s.coins ?? g.coinsRun), 'coin') +
+      this.statHtml('بهترین کمبو', '×' + n(s.bestCombo || 0), 'zap') + this.statHtml('پرش', n(a.jumps), 'arrow-up') + this.statHtml('ضربهٔ دقیق', n(a.counters), 'mace');
+    el['over-stats'].classList.add('cols-3');
+    // the whole journey (records + lifetime stats)
+    const st = d.stats || {}, rec = d.records || {};
+    el['finale-journey-stats'].innerHTML = this.statHtml('سفرها', n(rec.runs || 0), 'route') + this.statHtml('همهٔ مسافت', ns(Math.round((rec.totalDist || 0) / 1000) / 10), 'map', false, 'کیلومتر') + this.statHtml('همهٔ سکه‌ها', ns(rec.totalCoins || 0), 'coin') +
+      this.statHtml('پیروزی‌ها', n(rec.victories || 0), 'trophy') + this.statHtml('مجموع پرش‌ها', ns(st.jumps || 0), 'arrow-up') + this.statHtml('پیوند رخش', n(d.rakhsh?.bond || 0), 'horse', false, 'از ' + n(MAX_BOND));
+    // what was unlocked
+    el['finale-relics'].innerHTML = TREASURE.map((t) => '<div class="fr' + (d.treasure.includes(t.id) ? '' : ' locked') + '" title="' + esc(t.name) + '">' + icon(d.treasure.includes(t.id) ? t.icon : 'lock') + '<span>' + (d.treasure.includes(t.id) ? t.name : 'یادگار') + '</span></div>').join('');
+    const beasts = Object.keys(BESTIARY).filter((k) => d.bestiary[k]).length, ach = Object.keys(d.achievements || {}).length, cards = (d.codex || []).filter(Boolean).length;
+    el['finale-codex'].innerHTML = '<span class="chip gold">' + icon('book-open', 's') + 'شاهنامه‌نامه: ' + n(cards) + ' از ' + n(KHAN_COUNT) + '</span><span class="chip teal">' + icon('paw', 's') + 'دشمن‌نامه: ' + n(beasts) + ' از ' + n(Object.keys(BESTIARY).length) + '</span><span class="chip rose">' + icon('trophy', 's') + 'دستاوردها: ' + n(ach) + ' از ' + n(ACHIEVEMENTS.length) + '</span>';
+    // blessings of this run (kept id over-detail) + the deferred unlock feed (kept id over-done)
+    const chips = (s.blessings || []).map((name) => { const b = BLESSINGS.find((x) => x.name === name); return '<span class="chip teal">' + icon(b ? BLESSING_ICON[b.id] || 'sparkle' : 'sparkle', 's') + esc(name) + '</span>'; });
+    chips.push('<span class="chip gold">' + icon('crown', 's') + 'هر هفت خان در یک سفر</span>');
+    el['over-detail'].innerHTML = chips.join('');
+    const seen = new Set(), items = [];
+    (s.feed || []).forEach((it) => { const t = String(it.text || ''); if (!t || seen.has(t)) return; seen.add(t); items.push({ icon: FEED_ICON[it.icon] || it.icon || 'sparkle', text: t, tag: it.tag || '', cls: it.kind === 'achievement' ? 'gold' : it.kind === 'bond' ? 'rose' : '' }); });
+    (s.done || []).forEach((x) => { if (!x?.def || seen.has(x.def.text)) return; seen.add(x.def.text); items.push({ icon: 'scroll', text: x.def.text, tag: '+' + n(x.def.reward) + ' سکه' }); });
+    (s.achievements || []).forEach((x) => { if (seen.has(x.name)) return; seen.add(x.name); items.push({ icon: 'trophy', text: 'دستاورد: ' + x.name, tag: '+' + n(x.gems) + ' گوهر', cls: 'gold' }); });
+    el['over-done'].innerHTML = this.feedHtml(items);
+    // path forward
+    el['finale-path'].innerHTML = '<button class="fp" type="button" data-fin="endless">' + icon('infinity') + '<b>حالت بی‌پایان</b><small>رکوردت را بشکن</small></button>' +
+      '<button class="fp gold" type="button" data-fin="again">' + icon('refresh') + '<b>سفر دوباره</b><small>از خان اول</small></button>' +
+      '<button class="fp" type="button" data-fin="codex">' + icon('book-open') + '<b>شاهنامه‌نامه</b><small>داستانِ هفت‌خان</small></button>';
+    el['btn-again'].classList.remove('hidden'); el['btn-again'].innerHTML = icon('refresh') + 'سفر دوباره';
+    ['over-ribbon', 'over-score-box', 'over-tip', 'over-next', 'over-revive', 'over-fact'].forEach((id) => el[id].classList.add('hidden'));
+    ['finale-stage', 'finale-trail', 'finale-verse', 'finale-beat', 'finale-journey', 'finale-unlocks', 'finale-path', 'over-stats', 'over-detail'].forEach((id) => el[id].classList.remove('hidden'));
+    el['over-feed-section'].classList.toggle('hidden', items.length === 0);
+    el['over-scroll'].scrollTop = 0;
+    this.showScreen('over');
+    this.refreshMeta();
+    try { this.game.audio?.setScene?.('end'); this.game.audio?.stinger?.('campaignComplete'); } catch (e) { /* the end scene + stinger are optional (audio stream) */ }
   },
   ornament(name, bad) { const o = this.el['over-ornament']; o.classList.toggle('bad', !!bad); o.innerHTML = icon(name); },
   /** Count-up from 0 to `to` over `ms` (instant under reduced motion). */
@@ -445,13 +516,19 @@ const META = {
     else { body.innerHTML = this['meta_' + kind](d); this['bind_' + kind]?.(d, body); }
     this.el['screen-meta'].classList.remove('hidden');
     body.scrollTop = 0;
+    if (kind === 'codex') this.game.audio?.setScene?.('codex');
     HUD.setVisible(this.game.state === 'running');
     if (this.game.state === 'running') this.game.pause();
   },
   _section(iconName, title, extra = '') { return '<div class="meta-sub"><h2 class="h2">' + icon(iconName) + title + '</h2>' + extra + '</div>'; },
   _switch(key, label, sub, on) { return '<div class="setting-row"><div class="s-label"><b>' + label + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div><div class="switch' + (on ? ' on' : '') + '" data-sw="' + key + '" role="switch" aria-checked="' + (!!on) + '" tabindex="0"></div></div>'; },
   _select(key, label, sub, opts, value) { return '<div class="setting-row"><div class="s-label"><b>' + label + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div><select class="select" data-sel="' + key + '" aria-label="' + label + '">' + opts.map(([v, t]) => '<option value="' + v + '"' + (String(value) === String(v) ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>'; },
-  _range(key, label, value) { return '<div class="setting-row"><div class="s-label"><b>' + label + '</b></div><input class="range" type="range" min="0" max="1" step="0.05" value="' + value + '" data-r="' + key + '" style="--v:' + Math.round(value * 100) + '%" aria-label="' + label + '"></div>'; },
+  _range(key, label, value, sub) { const pct = Math.round((value ?? 0) * 100); return '<div class="setting-row"><div class="s-label"><b>' + label + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div><span class="s-val num" data-rv="' + key + '">' + n(pct) + '٪</span><input class="range" type="range" min="0" max="1" step="0.05" value="' + (value ?? 0) + '" data-r="' + key + '" style="--v:' + pct + '%" aria-label="' + label + '"></div>'; },
+  /** Push the four audio buses to the engine; the legacy engine only knows (music, sfx). */
+  pushVolumes() {
+    const g = this.game, s = g.store.data.settings, a = g.audio; if (!a) return;
+    if (a.BUSES) a.setVolumes({ music: s.music, sfx: s.sfx, ambient: s.ambient ?? 0.6, ui: s.ui ?? 0.8 }); else a.setVolumes(s.music, s.sfx);
+  },
   _bindSwitches(body) {
     const g = this.game, s = g.store.data.settings;
     body.querySelectorAll('[data-sw]').forEach((el) => {
@@ -582,7 +659,7 @@ const META = {
       this._switch('haptics', 'لرزش گوشی', '') + this._switch('tapJump', 'پرش با لمس', 'بیرون از آزمون‌ها') +
       this._select('swipeSens', 'حساسیت سوایپ', '', [['high', 'زیاد'], ['normal', 'معمولی'], ['low', 'کم']], s.swipeSens) +
       this._section('music', 'صدا') +
-      this._range('music', 'موسیقی', s.music) + this._range('sfx', 'جلوه‌های صوتی', s.sfx) +
+      this._range('music', 'موسیقی', s.music) + this._range('sfx', 'جلوه‌های صوتی', s.sfx) + this._range('ambient', 'صداهای محیطی', s.ambient ?? 0.6, 'باد، آب و آوای هر خان') + this._range('ui', 'صدای منوها', s.ui ?? 0.8, 'لمس دکمه‌ها و بازشدن صفحه‌ها') +
       (styles ? this._select('musicStyle', 'سبک موسیقی', 'هر سفر از این سبک‌ها برمی‌گزیند', styleOpts[0], musicStyle) : '') +
       this._section('image', 'گرافیک') +
       this._select('quality', 'کیفیت گرافیک', '', [['auto', 'خودکار'], ['low', 'کم'], ['medium', 'متوسط'], ['high', 'بالا']], s.quality) +
@@ -598,18 +675,18 @@ const META = {
       g.store.save(); this.sfx('click'); this.applyAccessibility();
       if (k === 'musicStyle') { this.toast('سبک موسیقی ذخیره شد', 'ok'); } else this.openMeta('settings');
     }));
-    body.querySelectorAll('[data-r]').forEach((el) => el.addEventListener('input', () => { s[el.dataset.r] = +el.value; el.style.setProperty('--v', Math.round(+el.value * 100) + '%'); g.store.save(); g.audio.setVolumes(s.music, s.sfx); this.syncQuickToggles(); }));
+    body.querySelectorAll('[data-r]').forEach((el) => el.addEventListener('input', () => { s[el.dataset.r] = +el.value; el.style.setProperty('--v', Math.round(+el.value * 100) + '%'); const lab = body.querySelector('[data-rv="' + el.dataset.r + '"]'); if (lab) lab.textContent = n(Math.round(+el.value * 100)) + '٪'; g.store.save(); this.pushVolumes(); this.syncQuickToggles(); }));
   },
   // ---- account
   meta_account(d) {
     const api = this.game.platform.api;
-    if (api.loggedIn) return '<div class="acc-avatar">' + icon('user') + '</div><h2 class="h2" style="text-align:center">' + esc(api.user?.name || 'بازیکن') + '</h2><p class="caption" style="text-align:center">' + esc(api.user?.phone || '') + '</p>' +
-      '<div class="stat-grid cols-2" style="margin:12px 0">' + this.statHtml('گوهر در حساب', n(api.user?.gems ?? 0), 'gem') + this.statHtml('سکه‌ها', n(d.wallet.coins), 'coin') + '</div>' +
+    if (api.loggedIn) return '<div class="acc-head"><div class="acc-avatar">' + icon('user') + '</div><h2 class="h2">' + esc(api.user?.name || 'بازیکن') + '</h2><p class="caption">' + esc(api.user?.phone || '') + '</p></div>' +
+      '<div class="stat-grid cols-2">' + this.statHtml('گوهر در حساب', n(api.user?.gems ?? 0), 'gem') + this.statHtml('سکه‌ها', n(d.wallet.coins), 'coin') + '</div>' +
       '<div class="note">پیشرفت شما به‌صورت خودکار با ابر هم‌گام می‌شود.</div><div class="list-stack"><button class="btn primary" type="button" id="btn-sync">' + icon('cloud') + 'هم‌گام‌سازی دستی</button><button class="btn danger" type="button" id="btn-logout">' + icon('logout') + 'خروج از حساب</button></div>';
-    return '<div class="acc-avatar">' + icon('user') + '</div><h2 class="h2" style="text-align:center;margin-bottom:4px">ورود با شمارهٔ موبایل</h2>' +
+    return '<div class="acc-head"><div class="acc-avatar">' + icon('user') + '</div><h2 class="h2">ورود با شمارهٔ موبایل</h2></div>' +
       '<div class="note">با شمارهٔ موبایل وارد شوید تا پیشرفت، خریدها و امتیازهای شما در ابر ذخیره شود و در جدول امتیازها قرار بگیرید.' + (this.game.platform.caps && !api.base ? ' (در این نسخه سرور ابری تنظیم نشده است.)' : '') + '</div>' +
       '<div class="otp-row"><input class="input" id="acc-phone" type="tel" placeholder="۰۹۱۲۱۲۳۴۵۶۷" maxlength="11" inputmode="numeric" autocomplete="tel"><button class="btn primary" type="button" id="btn-otp">کد بگیر</button></div>' +
-      '<div class="otp-row" id="otp-row" style="display:none;margin-top:8px"><input class="input" id="acc-code" type="text" placeholder="کد" maxlength="6" inputmode="numeric" autocomplete="one-time-code"><button class="btn primary" type="button" id="btn-verify">ورود</button></div>' +
+      '<div class="otp-row hidden" id="otp-row"><input class="input" id="acc-code" type="text" placeholder="کد" maxlength="6" inputmode="numeric" autocomplete="one-time-code"><button class="btn primary" type="button" id="btn-verify">ورود</button></div>' +
       '<div class="note" id="acc-msg"></div>';
   },
   bind_account(d, body) {
@@ -627,7 +704,7 @@ const META = {
     }
     this.tap(body.querySelector('#btn-otp'), async () => {
       const p = norm(body.querySelector('#acc-phone').value); if (!/^9\d{9}$/.test(p)) { body.querySelector('#acc-msg').textContent = 'شمارهٔ موبایل معتبر نیست (مثال: ۰۹۱۲۱۲۳۴۵۶۷)'; return; }
-      try { const r = await api.requestOtp('0' + p); body.querySelector('#acc-msg').textContent = r.devCode ? 'کد (حالت آزمایش): ' + r.devCode : 'کد پیامک شد'; body.querySelector('#otp-row').style.display = 'flex'; } catch (e) { body.querySelector('#acc-msg').textContent = 'خطا: ' + e.message; }
+      try { const r = await api.requestOtp('0' + p); body.querySelector('#acc-msg').textContent = r.devCode ? 'کد (حالت آزمایش): ' + r.devCode : 'کد پیامک شد'; body.querySelector('#otp-row').classList.remove('hidden'); } catch (e) { body.querySelector('#acc-msg').textContent = 'خطا: ' + e.message; }
     });
     this.tap(body.querySelector('#btn-verify'), async () => {
       try { await api.verifyOtp('0' + norm(body.querySelector('#acc-phone').value), body.querySelector('#acc-code').value, d.player.deviceId || (d.player.deviceId = crypto.randomUUID())); g.store.save(); await api.pushSave(d.snapshot()); this.toast('خوش آمدید!', 'ok'); this.openMeta('account'); this.refreshMeta(); } catch (e) { body.querySelector('#acc-msg').textContent = 'کد نادرست است'; }
