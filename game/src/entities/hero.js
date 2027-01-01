@@ -121,7 +121,8 @@ export function setHeroSkin(H, id) {
 }
 
 /**
- * st: { speed, grounded, vy, duck(0..1), lean, inv, stumble(0..1), aura, flying, dying(0..1), react: ''|'warn'|'rear'|'strike', reactT }
+ * st: { speed, grounded, vy, duck(0..1), lean, inv, stumble(0..1), aura, flying, dying(0..1), react: ''|'warn'|'rear'|'strike', reactT,
+ *       act?: { kind: 'mace'|'bolt'|'lasso'|'dagger'|'light'|'rear', w: 0..1 wind-up, s: 0..1 strike } }  ← the action chain (game/feel.js)
  */
 export function animateHero(H, t, dt, st) {
   H.phase += dt * (2.0 + st.speed * 0.45);
@@ -133,17 +134,20 @@ export function animateHero(H, t, dt, st) {
 
   // ---- legs: gallop swing blended into a two-bone IK crouch (front legs reach forward, hind legs fold back)
   const drop = BODY_DROP * d;
+  const rearK = st.act && st.act.kind === 'rear' ? (st.act.s > 0 ? 1 - Math.min(1, Math.max(0, (st.act.s - 0.55) / 0.45)) : Math.min(1, st.act.w || 0)) : 0; // Rakhsh rears: up, hold, down
+  const lungeK = st.act && st.act.kind === 'rear' && st.act.s > 0 ? Math.sin(Math.PI * Math.min(1, st.act.s / 0.5)) : 0; // then lunges at the target
   for (const L of H.legs) {
     const p = ph + L.phase;
     let u, l;
     if (L.front) { u = Math.sin(p) * 0.85 * gnd; l = -Math.max(0, -Math.cos(p)) * 1.2 * gnd; u += air * (1.05 - flying * 0.5); l += air * (-1.6 + flying * 1.1); }
     else { u = Math.sin(p) * 0.9 * gnd; l = Math.max(0, Math.cos(p)) * 1.0 * gnd; u += air * (-0.95 - flying * 0.3); l += air * (0.35 - flying * 0.2); }
     if (d > 0.001) { const ik = legIK(L, d, 1.02 - drop); u = lerp(u, ik[0], d); l = lerp(l, ik[1], d); }
+    if (rearK > 0) { if (L.front) { u += rearK * 1.15; l -= rearK * 1.7; } else { u -= rearK * 0.25; l += rearK * 0.2; } } // rear: front legs rake the air, hind legs take the weight
     R.rot('leg_' + L.k + '_upper', u); R.rot('leg_' + L.k + '_lower', l);
   }
   // ---- body, neck, head
   const bob = Math.abs(Math.sin(ph)) * 0.07 * gnd * (1 - d * 0.6);
-  R.move('body', 0, -drop + bob, 0);
+  R.move('body', 0, -drop + bob + rearK * 0.35, -lungeK * 1.1);
   const pitch = Math.sin(ph) * 0.04 * gnd + clamp(st.vy * 0.022, -0.22, 0.22) * air + 0.08 * flying;
   R.rot('body', pitch * (1 - d * 0.5) + 0.06 * d);
   R.rot('neck', Math.sin(ph) * 0.03 * gnd - air * 0.12 - 0.30 * d - 0.12 * rk * (st.react === 'warn' ? 1 : 0), 0, 0);
@@ -160,15 +164,28 @@ export function animateHero(H, t, dt, st) {
   // ---- rider (hips follow the body): slides forward onto the neck when ducking
   R.move('hips', 0, -0.02 * d - 0.05 * air, -0.14 * d);
   R.rot('hips', -0.15 * d);
-  R.rot('torso', -0.95 * d + Math.sin(ph) * 0.04 * gnd - 0.10 * air + 0.05 * flying, 0, -st.lean * 0.08);
-  R.rot('rider_head', 0.75 * d + 0.1 * air - 0.08 * flying + Math.sin(t * 1.7) * 0.03);
+  R.rot('torso', -0.95 * d + Math.sin(ph) * 0.04 * gnd - 0.10 * air + 0.05 * flying + 0.28 * rearK, 0, -st.lean * 0.08);
+  R.rot('rider_head', 0.75 * d + 0.1 * air - 0.08 * flying + Math.sin(t * 1.7) * 0.03 - 0.2 * rearK);
   if (stumble > 0) R.add('rider_head', 0, 0, stumble * Math.sin(t * 40) * 0.2);
-  // arms: forward holding the reins; spread in flight; mace raised when invincible
+  // ---- arms: forward holding the reins; spread in flight; mace raised when invincible
   const spread = flying * 0.7;
   R.rot('arm_L_upper', 0.30 + 0.3 * d - 0.3 * spread + Math.sin(ph) * 0.03 * gnd, 0, 0.10 + spread);
   R.rot('arm_L_fore', 0.55 - 0.1 * d);
   let au = lerp(0.22 + 0.3 * d - 0.3 * spread, 2.75, inv), af = lerp(0.45 - 0.1 * d, 0.15, inv), am = lerp(-0.35 - 0.2 * d, -0.6, inv);
   if (st.react === 'strike' && rk > 0) { au = lerp(au, 2.9, rk); am = lerp(am, -0.9, rk); }
+  // ---- action chain (game/feel.js): anticipation (w 0..1) → strike / throw (s 0..1, fast out, held, eased back)
+  const act = st.act, aw = act ? Math.min(1, act.w || 0) : 0, as = act ? Math.min(1, act.s || 0) : 0;
+  const swing = as <= 0 ? 0 : as < 0.45 ? 1 - Math.pow(1 - as / 0.45, 3) : as < 0.6 ? 1 : 1 - (as - 0.6) / 0.4; // 0 → 1 → hold → 0
+  const ready = aw * (1 - Math.min(1, as * 4)); // the wind-up pose gives way as soon as the strike starts
+  if (act && (act.kind === 'mace' || act.kind === 'bolt')) {
+    au = lerp(au, -0.75, ready); am = lerp(am, 0.6, ready); R.add('torso', -0.1 * ready, 0.42 * ready, 0.1 * ready); // mace drawn back, torso twists
+    au = lerp(au, 2.6, swing); af = lerp(af, 0.12, swing); am = lerp(am, -1.3, swing); R.add('torso', -0.22 * swing, -0.3 * swing, -0.08 * swing); // overhead strike, follow-through
+  } else if (act && (act.kind === 'lasso' || act.kind === 'dagger')) {
+    au = lerp(au, 1.7, ready); R.add('torso', 0, -0.35 * ready, 0.12 * ready);
+    au = lerp(au, 2.35, swing); af = lerp(af, 0.2, swing); R.add('torso', 0.12 * swing, 0.4 * swing, 0);
+  } else if (act && act.kind === 'light') {
+    R.add('arm_L_upper', -1.9 * swing, 0, -0.5 * swing); au = lerp(au, 2.2, swing); R.add('torso', -0.18 * swing, 0, 0); // both arms thrown up: «نامِ یزدان»
+  }
   R.rot('arm_R_upper', au, 0, -(0.12 + spread) * (1 - inv));
   R.rot('arm_R_fore', af);
   R.rot('mace', am);
@@ -197,7 +214,7 @@ export function animateHero(H, t, dt, st) {
   const g = H.group;
   g.rotation.z = -st.lean * 0.07 + stumble * Math.sin(t * 45) * 0.1;
   g.rotation.y = -st.lean * 0.12;
-  g.rotation.x = st.react === 'rear' && rk > 0 ? -0.32 * rk : 0;
+  g.rotation.x = (st.react === 'rear' && rk > 0 ? -0.32 * rk : 0) - 0.42 * rearK;
   if (st.dying > 0) { g.rotation.z = -1.3 * st.dying; g.rotation.x = 0.35 * st.dying; }
 
   H.aura.material.opacity = st.aura * 0.28;

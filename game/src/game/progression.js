@@ -1,14 +1,35 @@
 // Meta progression: upgrades, missions (daily + journey), achievements, daily rewards, codex.
 import { KHAN_ORD } from '../world/zones.js';
+import { faNum } from '../core/util.js';
 
+/** Rostam's upgrades (رستم‌نامه). `desc(level)` = plain-Persian value at that level (2.3: every upgrade states its exact value). */
 export const UPGRADES = {
-  feather: { name: 'پر سیمرغ', desc: 'مدت پرواز را افزایش می‌دهد', max: 3, costs: [300, 800, 1800] },
-  mace: { name: 'گرز گاوسر', desc: 'مدت شکست‌ناپذیری را افزایش می‌دهد', max: 3, costs: [300, 800, 1800] },
-  magnet: { name: 'جام جم', desc: 'مدت جذب سکه را افزایش می‌دهد', max: 3, costs: [250, 700, 1500] },
-  headstart: { name: 'تیزش تاخت', desc: 'در آغاز سفر، چند ثانیه شکست‌ناپذیر می‌شوید', max: 3, costs: [400, 1000, 2200] },
-  life: { name: 'جانِ رستم', desc: 'یک بار در هر سفر، پس از زمین خوردن برمی‌خیزید', max: 2, costs: [1500, 4000] },
-  coinmul: { name: 'گنجینهٔ زر', desc: 'ارزش هر سکه را افزایش می‌دهد', max: 3, costs: [500, 1200, 2500] },
+  feather: { name: 'پر سیمرغ', desc: 'مدت پرواز را افزایش می‌دهد', max: 3, costs: [300, 800, 1800], value: (lv) => faNum(6 + lv) + ' ثانیه پرواز' },
+  mace: { name: 'گرز گاوسر', desc: 'مدت شکست‌ناپذیری را افزایش می‌دهد', max: 3, costs: [300, 800, 1800], value: (lv) => faNum(5 + lv) + ' ثانیه شکست‌ناپذیری و درهم‌کوبیدن موانع' },
+  magnet: { name: 'جام جم', desc: 'مدت جذب سکه را افزایش می‌دهد', max: 3, costs: [250, 700, 1500], value: (lv) => faNum(8 + lv * 2) + ' ثانیه جذب سکه‌های اطراف' },
+  headstart: { name: 'تیزش تاخت', desc: 'در آغاز سفر، چند ثانیه شکست‌ناپذیر می‌شوید', max: 3, costs: [400, 1000, 2200], value: (lv) => 'نخستین ' + faNum(Math.round(3 + lv * 2.5)) + ' ثانیهٔ سفر بی‌خطر است' },
+  life: { name: 'جانِ رستم', desc: 'یک بار در هر سفر، پس از زمین خوردن برمی‌خیزید', max: 2, costs: [1500, 4000], value: (lv) => lv ? faNum(lv) + ' بار در هر سفر، پس از زمین‌خوردن برمی‌خیزید' : 'بدون برخاستنِ خودکار' },
+  coinmul: { name: 'گنجینهٔ زر', desc: 'ارزش هر سکه را افزایش می‌دهد', max: 3, costs: [500, 1200, 2500], value: (lv) => '+' + faNum(lv * 10) + '٪ سکه در پایان هر سفر' },
 };
+export const upgradeDesc = (key, lv) => { const u = UPGRADES[key]; if (!u) return ''; const now = u.value(lv), next = lv < u.max ? u.value(lv + 1) : ''; return u.desc + ' — اکنون: ' + now + (next ? ' · بعدی: ' + next : ' · کامل'); };
+
+/** Permanent perks of the seven treasury relics (2.3): additive, described on the relic (shown in the results feed; the
+ *  codex card belongs to the content stream). Keys = treasure ids granted by the trials. */
+export const RELIC_PERKS = Object.freeze({
+  relic_lion: { desc: '+۵٪ سکه برای همیشه', coinMultiplier: 0.05 },
+  relic_spring: { desc: 'گرما ۱۰٪ کمتر', thirstResistance: 0.10 },
+  relic_dragon: { desc: 'پنجرهٔ ضدحمله ۰٫۱ ثانیه بلندتر', windowBonus: 0.1 },
+  relic_witch: { desc: '+۵٪ سکه برای همیشه', coinMultiplier: 0.05 },
+  relic_olad: { desc: 'پنجرهٔ کمند ۰٫۱ ثانیه بلندتر', captureBonus: 0.1 },
+  relic_arjang: { desc: '+۱۰ امتیاز برای هر گذرِ پاک', scorePerDodge: 10 },
+  relic_div: { desc: '+۵٪ سکه برای همیشه', coinMultiplier: 0.05 },
+});
+/** Sum of the perks of every relic the player owns; missing keys default to 0 / 1. */
+export function relicEffects(treasure = []) {
+  const out = { coinMultiplier: 1, thirstResistance: 0, windowBonus: 0, captureBonus: 0, scorePerDodge: 0 };
+  for (const id of treasure || []) { const p = RELIC_PERKS[id]; if (!p) continue; if (p.coinMultiplier) out.coinMultiplier += p.coinMultiplier; for (const k of ['thirstResistance', 'windowBonus', 'captureBonus', 'scorePerDodge']) if (p[k]) out[k] += p[k]; }
+  return out;
+}
 export const upgradeCost = (s, key) => { const lv = s.upgrades[key]; return lv >= UPGRADES[key].max ? null : UPGRADES[key].costs[lv]; };
 export const upgradeValue = (s, key) => {
   const lv = s.upgrades[key] || 0;
@@ -34,6 +55,10 @@ export const DAILY_POOL = [
   { id: 'd_smash', text: '۱۵ مانع را درهم بکوبید', metric: 'smashed', target: 15, reward: 120 },
   { id: 'd_run', text: '۵ سفر انجام دهید', metric: 'runs', target: 5, reward: 100 },
   { id: 'd_score', text: 'در یک سفر ۳٬۰۰۰ امتیاز بگیرید', metric: 'bestScore', target: 3000, reward: 200, single: true },
+  // ---- 2.3: the new systems
+  { id: 'd_frag', text: '۵ یادگارِ پنهان بیابید', metric: 'fragments', target: 5, reward: 120 },
+  { id: 'd_side', text: '۲ هدفِ جانبی کامل کنید', metric: 'sideObjectives', target: 2, reward: 140 },
+  { id: 'd_puzzle', text: 'یک معما بگشایید', metric: 'puzzles', target: 1, reward: 100 },
 ];
 export const JOURNEY = [
   { text: 'نخستین سفر را آغاز کنید', metric: 'runs', target: 1, reward: 100 },
@@ -57,6 +82,14 @@ export const JOURNEY = [
   { text: 'در مجموع ۵٬۰۰۰ سکه جمع کنید', metric: 'coins', target: 5000, reward: 1500 },
   { text: 'دو بار مازندران را در یک سفر آزاد کنید', metric: 'laps', target: 2, reward: 2000, single: true },
   { text: '۵۰ بار مانع را درهم بکوبید', metric: 'smashed', target: 50, reward: 800 },
+  // ---- 2.3: fragments, side objectives, puzzles
+  { text: 'نخستین یادگارِ پنهان را بیابید', metric: 'fragments', target: 1, reward: 150 },
+  { text: '۵ هدفِ جانبی کامل کنید', metric: 'sideObjectives', target: 5, reward: 500 },
+  { text: '۷ یادگارِ پنهان بیابید', metric: 'fragments', target: 7, reward: 600 },
+  { text: '۳ معما بگشایید', metric: 'puzzles', target: 3, reward: 600 },
+  { text: 'هر هفت معمای راه را یک‌بار بگشایید', metric: 'puzzles', target: 7, reward: 1200 },
+  { text: '۱۲ یادگارِ پنهان بیابید', metric: 'fragments', target: 12, reward: 1500 },
+  { text: '۱۵ هدفِ جانبی کامل کنید', metric: 'sideObjectives', target: 15, reward: 1500 },
 ];
 
 export const ACHIEVEMENTS = [

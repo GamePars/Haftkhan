@@ -25,6 +25,11 @@ export const BLESSINGS = Object.freeze([
   { id: 'phoenix', name: 'پرِ سیمرغ', category: 'rakhsh', description: 'یک بار در این سفر، رخش از زمین برمی‌خیزد.', icon: '🔥', effect: { freeRevive: 1 } },
   { id: 'far_sight', name: 'نگاه دور', category: 'defense', description: 'نشانهٔ مسیر امن را در الگوهای سخت نشان می‌دهد.', icon: '🧭', effect: { safeLaneHint: 1 } },
   { id: 'long_breath', name: 'نفسِ بلند', category: 'rakhsh', description: 'پرش‌ها کمی بلندتر می‌مانند و فاصله‌ها آسان‌تر می‌شوند.', icon: '💨', effect: { jumpBonus: 0.08 } },
+  // ---- 2.3 (GAMEPLAY_2.3 §5): four more blessings tied to the new systems
+  { id: 'cypress_shade', name: 'سایهٔ سرو', category: 'survival', description: 'گرما ۳۵٪ آهسته‌تر بالا می‌رود و سایه‌های سرو رخش را خنک‌تر می‌کنند.', icon: '🌳', effect: { thirstResistance: 0.35 } },
+  { id: 'falcon_eye', name: 'چشمِ عقاب', category: 'skill', description: 'پنجرهٔ «عالی» ۱٫۵ برابر پهن‌تر می‌شود و پنجره‌های ضربه ۰٫۱۵ ثانیه بلندترند.', icon: '🦅', effect: { perfectBonus: 0.5, windowBonus: 0.15 } },
+  { id: 'pattern_secret', name: 'رازِ نقش‌ونگار', category: 'exploration', description: 'یادگارهای پنهان و هدفِ معماها از دور روشن می‌شوند.', icon: '🧭', effect: { reveal: 1 } },
+  { id: 'hunt_fire', name: 'آتشِ شکار', category: 'rakhsh', description: 'پنجرهٔ «یاریِ رخش» ۰٫۳ ثانیه بلندتر می‌شود.', icon: '🔥', effect: { aidBonus: 0.3 } },
 ]);
 
 export const COMBO_WINDOW_SECONDS = 2.35;
@@ -99,6 +104,9 @@ export const RAKHSH_SKILLS = Object.freeze([
   { id: 'swift', name: 'بادپا', unlockBond: 3, description: 'رخش پنجرهٔ حفظ کمبو را طولانی‌تر می‌کند.', effect: { comboWindow: 0.75 } },
   { id: 'track', name: 'ردیاب', unlockBond: 4, description: 'رخش مسیر امن را در الگوهای سخت نشان می‌دهد.', effect: { safeLaneHint: 1 } },
   { id: 'heart', name: 'دلِ رخش', unlockBond: 5, description: 'پنجرهٔ ضربه‌های زمان‌بندی‌شده کمی بلندتر می‌شود.', effect: { windowBonus: 0.2 } },
+  // ---- 2.3: two more skills (alternatives at bonds 3 and 4)
+  { id: 'trail', name: 'ردِ رخش', unlockBond: 3, description: 'رخش یادگارهای پنهان را از دور می‌بوید و آن‌ها درخشان‌تر دیده می‌شوند.', effect: { fragmentHint: 1 } },
+  { id: 'neigh', name: 'خروش', unlockBond: 4, description: 'خروشِ رخش ۰٫۴ ثانیهٔ زودتر به خطرها هشدار می‌دهد.', effect: { warningSeconds: 0.4 } },
 ]);
 
 export function getRakhshSkill(id, bond = 0) {
@@ -130,12 +138,12 @@ export function addBondXp(rakhsh, amount) {
 
 /** Merge the numeric effects of a blessing and a rakhsh skill into one modifier bag. */
 export function combineEffects(blessing, skill) {
-  const out = { guardCharges: 0, warningSeconds: 0, comboWindow: 0, coinMultiplier: 1, thirstResistance: 0, windowBonus: 0, khanMagnet: 0, freeRevive: 0, safeLaneHint: 0, jumpBonus: 0 };
+  const out = { guardCharges: 0, warningSeconds: 0, comboWindow: 0, coinMultiplier: 1, thirstResistance: 0, windowBonus: 0, khanMagnet: 0, freeRevive: 0, safeLaneHint: 0, jumpBonus: 0, perfectBonus: 0, reveal: 0, aidBonus: 0, fragmentHint: 0, scorePerDodge: 0 };
   for (const src of [blessing?.effect, skill?.effect]) {
     if (!src) continue;
     for (const k of Object.keys(src)) {
       if (k === 'coinMultiplier') out.coinMultiplier *= src[k];
-      else if (k === 'guardCharges' || k === 'freeRevive' || k === 'safeLaneHint') out[k] = Math.max(out[k], src[k]);
+      else if (k === 'guardCharges' || k === 'freeRevive' || k === 'safeLaneHint' || k === 'reveal' || k === 'fragmentHint') out[k] = Math.max(out[k], src[k]);
       else out[k] += src[k];
     }
   }

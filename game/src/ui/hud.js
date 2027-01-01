@@ -1,7 +1,14 @@
 // In-run HUD chrome: score, khan pips, trial strip, heat bar, combo ring, power-up chips, pause/sound.
 // Transient messaging (banners, prompts, coach cards, lane cues) lives in notify.js.
 import { faNum, faSplit } from '../core/util.js';
+import * as THREE from 'three';
+import { bossHp } from '../game/boss-rules.js';
+import { NI } from './notify.js';
+import { runIcon } from './icons-run.js';
 import './hud.css';
+
+const NI_SVG = NI; // inline SVG icons (no emoji) shared with the messaging layer
+const _p = new THREE.Vector3();
 
 const PW = {
   feather: { name: 'پر سیمرغ', svg: '<svg viewBox="0 0 24 24"><path d="M12 2.5c3 2 5 6 5 10 0 4-2 7-5 9-3-2-5-5-5-9 0-4 2-8 5-10z" fill="#ffc93c" stroke="#ff8c00" stroke-width="1.2"/><path d="M12 4.5v15" stroke="#fff1b5" stroke-width="1.2"/></svg>' },
@@ -25,7 +32,9 @@ const TEMPLATE = `
       <button id="btn-sound" class="hbtn" aria-label="صدا"><svg viewBox="0 0 24 24"><path id="sound-path"/></svg></button>
     </div>
   </div>
-  <div id="trial" class="hidden"><div id="trial-body"><div id="trial-text"><b id="boss-name"></b><span id="boss-phase"></span></div><div id="trial-pips"></div></div><div class="ring">${RING}</div></div>
+  <div id="trial" class="hidden"><div id="trial-body"><div id="trial-text"><b id="boss-name"></b><span id="boss-phase"></span></div><div id="boss-hp"></div><div id="boss-chips"></div><div id="trial-pips"></div></div><div class="ring">${RING}</div><span id="trial-time"></span></div>
+  <div id="side" class="hidden"><i class="side-ico"></i><div class="side-body"><b class="side-name"></b><span class="side-prog"></span></div></div>
+  <div id="hud-popups"></div>
   <div id="heat" class="hidden"><i>${SUN}</i><div class="heat-track"><div id="heat-fill"></div></div><span id="heat-label"></span></div>
   <div id="combo" class="hidden">${RING}<b id="combo-x"></b><span id="combo-n"></span></div>
   <div id="powerups"></div>
@@ -38,7 +47,9 @@ const TEMPLATE = `
     <span class="touch-only">↓ خم شدن</span>
     <span class="touch-only">→ ← جابه‌جایی</span>
     <span class="touch-only">لمس · کنش آزمون</span>
-  </div>`;
+  </div>
+  <div id="haze"></div>
+  <div id="choice" class="hidden"><div class="choice-title"></div><div class="choice-cards"></div></div>`;
 
 export const HUD = {
   el: {},
@@ -46,8 +57,9 @@ export const HUD = {
     this.game = game;
     const root = document.getElementById('hud');
     root.innerHTML = TEMPLATE;
-    ['score', 'coins', 'dist', 'khan-num', 'khan-name', 'khan-pips', 'khan-chip', 'powerups', 'hints', 'trial', 'boss-name', 'boss-phase', 'trial-pips', 'heat', 'heat-fill', 'heat-label', 'combo', 'combo-x', 'combo-n', 'btn-pause', 'btn-sound', 'sound-path']
+    ['score', 'coins', 'dist', 'khan-num', 'khan-name', 'khan-pips', 'khan-chip', 'powerups', 'hints', 'trial', 'boss-name', 'boss-phase', 'trial-pips', 'heat', 'heat-fill', 'heat-label', 'combo', 'combo-x', 'combo-n', 'btn-pause', 'btn-sound', 'sound-path', 'boss-hp', 'boss-chips', 'trial-time', 'side']
       .forEach((id) => { this.el[id] = document.getElementById(id); });
+    this.el.popups = document.getElementById('hud-popups'); this._popPool = [];
     this.el.hud = root;
     this._last = {};
     const click = (id, fn) => this.el[id].addEventListener('click', (e) => { e.stopPropagation(); game.audio.ensure(); game.audio.play('click'); fn(); });
@@ -56,7 +68,7 @@ export const HUD = {
     this.soundIcon();
   },
   setVisible(v) { this.el.hud.classList.toggle('hidden', !v); },
-  hasHeat(v) { this.el.hud.classList.toggle('has-heat', v); },
+  hasHeat(v) { this.el.hud.classList.toggle('has-heat', v); document.body.classList.toggle('has-heat', v); }, // body copy drives the toast offset below the strip
   /** tap-cooldown ring for a trial ability (witch: «نامِ یزدان»); o = null hides */
   ability(o) {
     let el = document.getElementById('hud-ability');
@@ -103,11 +115,11 @@ export const HUD = {
     const c = el.querySelector('.pg'); c.style.strokeDasharray = L.toFixed(1); c.style.strokeDashoffset = (L * (1 - Math.min(1, state.timer / windowSec))).toFixed(1);
   },
 
-  /** trial strip: objective, phase, phase pips, remaining time ring */
+  /** trial strip: objective, phase, boss HP (phase segments), phase chips, pips, remaining time ring + numeric timer under 10 s */
   bossBar(b) {
     const el = this.el;
-    if (!b) { if (!el.trial.classList.contains('hidden')) { el.trial.classList.add('hidden'); this._bossKey = ''; } this.ability(null); return; }
-    el.trial.classList.remove('hidden');
+    if (!b) { if (!el.trial.classList.contains('hidden')) { el.trial.classList.add('hidden'); this._bossKey = ''; this._hpKey = ''; document.body.classList.remove('has-trial'); } this.ability(null); return; }
+    el.trial.classList.remove('hidden'); document.body.classList.add('has-trial'); // toasts start below the taller strip (hud.css --hud-msg-top)
     el.trial.dataset.zone = b.zone;
     const phase = b.def.phases[b.phaseIndex];
     const key = b.zone + ':' + b.phaseIndex + ':' + b.progress;
@@ -118,9 +130,66 @@ export const HUD = {
       el['trial-pips'].innerHTML = phase.required > 1 && phase.required <= 8 ? Array.from({ length: phase.required }, (_, i) => '<i class="' + (i < b.progress ? 'on' : '') + '"></i>').join('') : '';
       el['trial-pips'].classList.toggle('hidden', !(phase.required > 1 && phase.required <= 8));
     }
+    // boss HP: one segment per phase (width ∝ required); the current one drains with the phase progress (done phases are empty, later ones full)
+    const hp = bossHp(b);
+    const hpKey = hp.segments.map((s) => s.filled ? 1 : 0).join('') + ':' + hp.current;
+    if (this._hpKey !== hpKey || !el['boss-hp'].children.length) {
+      this._hpKey = hpKey;
+      if (el['boss-hp'].children.length !== hp.segments.length) el['boss-hp'].innerHTML = hp.segments.map(() => '<i><b></b></i>').join('');
+      hp.segments.forEach((s, i) => { const seg = el['boss-hp'].children[i]; seg.classList.toggle('now', i === hp.current); seg.style.flex = s.frac.toFixed(4); seg.firstChild.style.width = Math.round((1 - s.filled) * 100) + '%'; }); // segment width ∝ required; the fill is the boss's remaining HP in that phase (drains to 0)
+      el['boss-chips'].innerHTML = hp.chips.map((c, i) => '<span class="bchip' + (i === hp.current ? ' now' : i < hp.current ? ' done' : '') + '">' + c + '</span>').join('');
+      el.trial.classList.toggle('last-phase', hp.current === hp.segments.length - 1);
+    }
     const c = el.trial.querySelector('.pg'); c.style.strokeDasharray = L.toFixed(1);
     c.style.strokeDashoffset = (L * (1 - Math.max(0, b.timeLeft) / b.timeLimit)).toFixed(1);
     el.trial.classList.toggle('urgent', b.timeLeft / b.timeLimit < 0.25);
+    const tt = b.timeLeft < 10 ? faNum(Math.ceil(b.timeLeft)) + ' ث' : '';
+    if (this._ttKey !== tt) { this._ttKey = tt; el['trial-time'].textContent = tt; el['trial-time'].classList.toggle('on', !!tt); }
+  },
+
+  /** side objective chip (bottom-start). o: null hides; { icon, name, progress: '۳ / ۷', done: bool } */
+  sideObjective(o) {
+    const el = this.el.side;
+    if (!o) { el.classList.add('hidden'); this._sideKey = ''; return; }
+    const key = o.icon + o.name + o.progress + (o.done ? 1 : 0);
+    if (this._sideKey === key) return;
+    this._sideKey = key; el.classList.remove('hidden'); el.classList.toggle('done', !!o.done);
+    el.querySelector('.side-ico').innerHTML = runIcon(o.icon);
+    el.querySelector('.side-name').textContent = o.name; el.querySelector('.side-prog').textContent = o.progress || '';
+    el.classList.remove('pop'); void el.offsetWidth; if (o.done) el.classList.add('pop');
+  },
+
+  /** floating popup (damage «−۱», timing grade) at a world position projected to the screen; pooled DOM nodes */
+  popup({ pos, camera, vw, vh, text, tone = 'damage', dy = 0 }) {
+    const pool = this._popPool;
+    let node = pool.find((n) => !n.busy);
+    if (!node) {
+      if (pool.length >= 10) node = pool[0]; else { const d = document.createElement('div'); d.className = 'pop'; this.el.popups.appendChild(d); node = { el: d, busy: false }; pool.push(node); d.addEventListener('animationend', () => { d.classList.remove('on'); node.busy = false; }); }
+    }
+    _p.set(pos.x, pos.y, pos.z).project(camera);
+    const x = Math.round((_p.x * 0.5 + 0.5) * vw), y = Math.round((-_p.y * 0.5 + 0.5) * vh) - dy;
+    node.busy = true; const d = node.el;
+    d.textContent = text; d.dataset.tone = tone; d.style.left = x + 'px'; d.style.top = y + 'px';
+    d.classList.remove('on'); void d.offsetWidth; d.classList.add('on');
+  },
+  popupClear() { if (!this._popPool) return; for (const n of this._popPool) { n.busy = false; n.el.classList.remove('on'); } },
+
+  /** weather haze (sandstorm / spores): amount 0..1 hides when 0 */
+  haze(amount, color = '#e0c080') {
+    const el = document.getElementById('haze'); if (!el) return;
+    el.style.opacity = Math.max(0, Math.min(1, amount)).toFixed(2); el.style.background = 'radial-gradient(circle at 50% 42%, rgba(0,0,0,0) 18%, ' + color + ' 95%)';
+  },
+
+  /** the «راه» choice at khan start: two cards; `onPick(id)`; null hides */
+  choice(options, onPick) {
+    let el = document.getElementById('choice');
+    if (!options) { if (el) el.classList.add('hidden'); this._choiceKey = ''; return; }
+    if (!el) return;
+    const key = options.map((o) => o.id).join('|');
+    if (this._choiceKey !== key) { this._choiceKey = key; el.querySelector('.choice-title').textContent = 'کدام راه؟'; el.querySelector('.choice-cards').innerHTML = options.map((o) => '<button type="button" class="choice-card" data-path="' + o.id + '"><i class="ni">' + runIcon(o.icon) + '</i><b>' + o.name + '</b><span>' + o.desc + '</span></button>').join(''); }
+    el.classList.remove('hidden');
+    if (!this._choiceBound) { this._choiceBound = true; el.addEventListener('click', (e) => { const b = e.target.closest('[data-path]'); if (!b) return; e.stopPropagation(); const fn = this._choicePick; this.choice(null); if (fn) fn(b.dataset.path); }); }
+    this._choicePick = onPick;
   },
 
   /** heat bar of the second khan (null hides) */

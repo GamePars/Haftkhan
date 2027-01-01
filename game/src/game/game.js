@@ -2,17 +2,20 @@
 // ./progression.js; this file wires them to the world, input, UI and platform.
 import * as THREE from 'three';
 import { World } from '../world/world.js';
-import { ZONES, ZONE_LEN, ENC_LEN, KHANS } from '../world/zones.js';
+import { ZONES, KHANS } from '../world/zones.js';
 import { buildHero, animateHero, HERO_TOP_STAND, HERO_TOP_DUCK, setHeroSkin } from '../entities/hero.js';
 import { buildDiv, animateDiv, buildSimorgh, animateSimorgh, buildSheep, animateSheep, buildSoldier, animateSoldier } from '../entities/actors.js';
 import { buildObstacle, buildPowerup, buildDrop, coinGeometry, COIN_MATERIAL } from '../entities/obstacles.js';
 import { buildLion, animateLion, buildDragon, animateDragon, buildWitch, animateWitch, buildOlad, animateOlad, buildArjang, animateArjang } from '../entities/bosses.js';
 import { toon, geo, sprite, mesh } from '../gfx/materials.js';
+import Tex from '../gfx/textures.js';
 import { Spawner, LANES, SPAWN_Z, predictedHeroY } from './spawner.js';
-import { upgradeValue, applyRunMetrics, checkAchievements, khanLabel, recordRunCompletion, claimRunFinalization, UPGRADES, applyCampaignResult, deathCause, suggestNext } from './progression.js';
+import { upgradeValue, applyRunMetrics, checkAchievements, khanLabel, recordRunCompletion, claimRunFinalization, UPGRADES, applyCampaignResult, deathCause, suggestNext, RELIC_PERKS, relicEffects } from './progression.js';
 import { COMBO_WINDOW_SECONDS, createComboState, registerComboAction, tickCombo, rollBlessingOffer, createSeededRandom, getBlessing, getRakhshSkill, combineEffects, addBondXp } from './run-systems.js';
-import { createEncounter, tickEncounter, progressEncounter, openWindow, consumeWindow, ENCOUNTER_DEFS } from './boss-rules.js';
+import { createEncounter, tickEncounter, progressEncounter, openWindow, consumeWindow, ENCOUNTER_DEFS, bossHp } from './boss-rules.js';
 import { directorFor } from './encounters.js';
+import { createFeel, startChain, tickChain, tickFeel, cancelChain, gradeTiming, gradeLabel, gradePoints, windupK, strikeK, shakeFor, FEEL } from './feel.js';
+import { KHAN_LEN, trialAt, pickSideObjective, createSideState, progressSide, sideLabel, ENV_EVENTS, planEvents, createEvent, tickEvent, planFragments, fragmentKey, totalFragments, createPuzzle, puzzleProgress, PATH_CHOICE, PATH_EFFECTS, RIDE_MARKS } from './events.js';
 import { clamp, faNum } from '../core/util.js';
 import { Store, SAVE_VERSION } from '../core/storage.js';
 import { AudioEngine } from '../core/audio.js';
@@ -20,12 +23,15 @@ import { UI } from '../ui/ui.js';
 import { HUD } from '../ui/hud.js';
 import { Notify } from '../ui/notify.js';
 import { Platform } from '../platform/platform.js';
+import { TREASURE } from '../ui/content.js';
 import { APP_VERSION } from '../config.js';
 
 const HERO_HALF_W = 0.5, HERO_HALF_D = 0.75;
 const JUMP_V = 10.6, G_UP = 26, G_DOWN = 34;
 const FLY_Y = 5.5, DESCENT = 1.4;
-const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _m = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _m = new THREE.Matrix4(), _zero = new THREE.Vector3(0, 0, 0);
+const zi0 = (g) => Math.max(0, g.khan);
+const relicName = (id) => TREASURE.find((t) => t.id === id)?.name || id; // treasury names belong to the content stream
 const CAUSE_BY_ZONE = ['lion', 'thirst', 'dragon', 'witch', 'olad', 'arjang', 'div'];
 const BESTIARY_BY_ZONE = ['lion', 'mirage', 'dragon', 'witch', 'olad', 'arjang', 'div'];
 
@@ -81,11 +87,12 @@ export class Game {
     this.slots = [];
     for (let i = 0; i < 48; i++) { const g = new THREE.Group(); g.visible = false; this.scene.add(g); this.slots.push({ group: g, active: false }); }
     this.pus = [];
-    for (let i = 0; i < 6; i++) { const g = new THREE.Group(); g.visible = false; this.scene.add(g); this.pus.push({ group: g, active: false, type: '', inner: null, z: 0, x: 0 }); }
+    for (let i = 0; i < 8; i++) { const g = new THREE.Group(); g.visible = false; this.scene.add(g); this.pus.push({ group: g, active: false, type: '', inner: null, z: 0, x: 0 }); }
 
     // boss actors (lazy)
     this.actors = {};
     this.actor = (k) => { if (!this.actors[k]) { this.actors[k] = { lion: buildLion, dragon: buildDragon, witch: buildWitch, olad: buildOlad, arjang: buildArjang }[k](); this.actors[k].group.visible = false; this.scene.add(this.actors[k].group); } return this.actors[k]; };
+    this.buildFx();
 
     this.spawner = new Spawner();
     this.state = 'menu';
@@ -123,7 +130,7 @@ export class Game {
     this.spawnDist = 26; this.powerDist = 200; this.runT = 0; this.dieT = 0; this.hintsT = 8;
     this.livesLeft = upgradeValue(this.store.data, 'life'); this.usedRevive = false;
     this.coinMul = upgradeValue(this.store.data, 'coinmul');
-    this.run = { coins: 0, jumps: 0, ducks: 0, powerups: 0, smashed: 0, feathers: 0, bosses: [0, 0, 0, 0, 0, 0, 0], victories: 0, khan: 0, finalized: false };
+    this.run = { coins: 0, jumps: 0, ducks: 0, powerups: 0, smashed: 0, feathers: 0, bosses: [0, 0, 0, 0, 0, 0, 0], victories: 0, khan: 0, finalized: false, fragments: 0, sideObjectives: 0, puzzles: 0 };
     this.actions = { jumps: 0, ducks: 0, dodges: 0, counters: 0, perfects: 0 };
     this.runId = ''; this.runSeed = 0; this.blessingOffer = []; this.blessings = []; this.midRun = false; this.effects = {};
     this.combo = createComboState(); this.guardCharges = 0; this.warningSeconds = 0; this.comboWindowBonus = 0; this.thirstResistance = 0; this.freeRevives = 0;
@@ -131,8 +138,15 @@ export class Game {
     this.audio?.setBoss(false);
     this.thirst = 100; this.thirstActive = false; this.victoryT = 0; this.won = false; this.completed = false;
     this.khan = -1; this.zoneDist = 0; this.lap = 0; this.deathCause = 'obstacle'; this.summary = null;
+    this.nearFlagged = false; this.side = null; this._sideHidden = false; this.env = []; this.envActive = null; this.puzzle = null; this.eventWarnBonus = 0; this.khanCoinMul = 1; this.coinFrac = 0; this.pathChoice = null; this.choiceT = 0; this.puzzlePrompt = null; this.slideT = 0; this.slideKick = 0; this.midMarked = false; this.spots = []; this.run.fragments = 0; this.run.sideObjectives = 0; this.run.puzzles = 0; this.hazeAmount = 0;
     this.reactT = 0; this.reactKind = ''; this.ropeT = 0; this.hintT = 0;
     this.slowT = 0; this.coachKind = ''; this.bossBarDelay = 0; this.camDip = 0; this.camRoll = 0; Notify.reset();
+    this.feel = createFeel(this.reducedMotion); this.chainTarget = null; this.chainOnImpact = null; this.chainOffset.set(0, 0, 0); this.chainColor = '#ffe9a8';
+    this.winDur = {}; this.finisher = null; this._act = this._act || { kind: '', w: 0, s: 0 }; this.lastPhaseIndex = 0; this.gradeCounts = { perfect: 0, good: 0, late: 0, miss: 0 };
+    for (const b of this.fx.bolts) { b.active = false; b.group.visible = false; } for (const r of this.fx.rings) { r.active = false; r.mesh.visible = false; } for (const f of this.fx.flashes) { f.active = false; f.sprite.visible = false; } for (const s of this.fx.smokes) { s.active = false; s.sprite.visible = false; }
+    this._lionSmoke = this._dragonSmoke = this._witchSmoke = this._witchHit = this._oladRing = this._arjangHit = this._arjangSmoke = this._springBurst = false; this.torchesLit = 0;
+    for (const k in this.actors) { const a = this.actors[k]; a.hitT = 0; if (a.weak) a.weak.visible = false; }
+    HUD.popupClear?.();
     for (const s of this.slots) { this.clearSlot(s); }
     for (const c of this.coins) c.active = false;
     for (const w of this.waters) w.active = false;
@@ -178,7 +192,8 @@ export class Game {
     this.effects = eff;
     this.guardCharges = eff.guardCharges; this.freeRevives = Math.max(this.freeRevives, eff.freeRevive);
     this.warningSeconds = eff.warningSeconds; this.comboWindowBonus = eff.comboWindow; this.thirstResistance = eff.thirstResistance;
-    this.coinMul = upgradeValue(this.store.data, 'coinmul') * eff.coinMultiplier;
+    this.relicEff = relicEffects(this.store.data.treasure); // 2.3: permanent relic perks, additive
+    this.coinMul = upgradeValue(this.store.data, 'coinmul') * eff.coinMultiplier * this.relicEff.coinMultiplier;
     return eff;
   }
 
@@ -235,7 +250,7 @@ export class Game {
     this.addComboAction(comboAction);
     if (comboAction === 'dodge') this.actions.dodges++;
     this.platform.event('boss_objective', { zone: b.zone, event, progress: b.progress, phase: b.phaseIndex });
-    if (b.status === 'completed') this.winEncounter();
+    if (b.status === 'completed') { if (b.zone === KHANS - 1) this.winEncounter(); else this.beginFinisher(b); }
     else HUD.bossBar(b);
     return true;
   }
@@ -246,7 +261,7 @@ export class Game {
     if (['running', 'paused', 'dying', 'reviving'].includes(this.state)) { this.deathCause = 'quit'; this.finalizeRun(); }
     else if (this.state === 'over') this.finalizeRun();
     if (this.state === 'blessingSelect') { UI.hideBlessingChoice(); }
-    this.midRun = false; this.startKhan = 0; this.resetRun(); this.state = 'menu'; this.speed = 6; UI.refreshMeta(); UI.showScreen('menu'); this.audio.setScene('menu'); this.audio.setBoss(false); this.audio.resume(); Notify.setPaused(true);
+    this.midRun = false; this.startKhan = 0; this.resetRun(); this.state = 'menu'; this.speed = 6; UI.refreshMeta(); UI.showScreen('menu'); this.audio.setScene('menu'); this.audio.setAmbience?.(null); HUD.choice(null); HUD.haze(0); HUD.sideObjective(null); this.audio.setBoss(false); this.audio.resume(); Notify.setPaused(true);
   }
 
   score() { return Math.floor(this.dist) + this.coinsRun * 5 + this.bonus; }
@@ -307,6 +322,7 @@ export class Game {
   /** A tap is the encounter's "action" input (counter / aid / capture / reveal / finale). It only jumps outside trials. */
   tap() {
     if (this.state !== 'running') return false;
+    if (this.puzzlePrompt) { this.puzzleTap(); return true; }
     if (this.boss && this.director?.onTap) { if (this.director.onTap(this, this.boss)) return true; }
     if (this.boss) {
       const target = this.slots.find((s) => s.active && s.timed && s.z > -22 && s.z <= 1.5);
@@ -322,17 +338,17 @@ export class Game {
     if (Math.abs(dx) > Math.abs(dy)) { if (dx > 0) this.right(); else this.left(); }
     else if (dy < 0) this.jump(); else this.duck();
   }
-  left() { if (this.state !== 'running' || this.lane <= 0) return; this.prevLane = this.lane; this.lane--; this.audio.play('lane'); this.platform.haptic(8); this.coachDone('full'); }
-  right() { if (this.state !== 'running' || this.lane >= 2) return; this.prevLane = this.lane; this.lane++; this.audio.play('lane'); this.platform.haptic(8); this.coachDone('full'); }
+  left() { if (this.state !== 'running' || this.lane <= 0) return; this.prevLane = this.lane; this.lane--; if (this.slideT > 0) this.slideKick = -1.1; this.audio.play('lane'); this.platform.haptic(8); this.coachDone('full'); this.onEvent({ type: 'lane' }); }
+  right() { if (this.state !== 'running' || this.lane >= 2) return; this.prevLane = this.lane; this.lane++; if (this.slideT > 0) this.slideKick = 1.1; this.audio.play('lane'); this.platform.haptic(8); this.coachDone('full'); this.onEvent({ type: 'lane' }); }
   jump() {
     if (this.state !== 'running' || this.fly > 0 || this.descending) return;
-    if (this.grounded && this.y <= 0.01) { this.vy = JUMP_V * (1 + (this.effects.jumpBonus || 0)); this.grounded = false; this.duckT = 0; this.duckQueued = false; this.audio.play('jump'); this.run.jumps++; this.actions.jumps++; this.platform.haptic(10); this.coachDone('low'); }
+    if (this.grounded && this.y <= 0.01) { this.vy = JUMP_V * (1 + (this.effects.jumpBonus || 0)); this.grounded = false; this.duckT = 0; this.duckQueued = false; this.audio.play('jump'); this.run.jumps++; this.actions.jumps++; this.platform.haptic(10); this.coachDone('low'); this.onEvent({ type: 'jump' }); }
     else this.jumpBuf = 0.14;
   }
   duck() {
     if (this.state !== 'running' || this.fly > 0) return;
     if (!this.grounded && !this.descending) { this.vy = Math.min(this.vy, -18); this.duckQueued = true; }
-    else if (this.duckT <= 0) { this.duckT = 0.9; this.audio.play('duck'); this.run.ducks++; this.actions.ducks++; this.platform.haptic(6); this.coachDone('high'); }
+    else if (this.duckT <= 0) { this.duckT = 0.9; this.audio.play('duck'); this.run.ducks++; this.actions.ducks++; this.platform.haptic(6); this.coachDone('high'); this.onEvent({ type: 'duck' }); }
     else this.duckT = Math.max(this.duckT, 0.6);
   }
 
@@ -366,12 +382,15 @@ export class Game {
       this.moveStuff(dt);
     } else if (this.state === 'dying' || this.state === 'reviving') this.updateDying(dt);
     else if (this.state === 'victory') this.updateVictory(dt);
+    this.updateFx(dt);
     this.animateActors(dt);
     this.updateCamera(dt);
   }
 
-  updateRunning(dt) {
+  updateRunning(dtReal) {
+    const dt = dtReal * tickFeel(this.feel, dtReal, this.reducedMotion); // hit-stop (feel.js): the world slows for ~75 ms after an impact
     this.runT += dt;
+    this.updateChain(dtReal);
     tickCombo(this.combo, dt); HUD.combo(this.combo, COMBO_WINDOW_SECONDS + this.comboWindowBonus);
     this.hintsT -= dt; if (this.hintsT < 0) HUD.hintsFade(true);
     const inTrial = !!this.boss;
@@ -385,7 +404,8 @@ export class Game {
     if (this.rope) { this.rope.visible = this.ropeT > 0; if (this.rope.visible) { const a = this.actor('olad'); const k = 1 - this.ropeT / 0.6; const from = new THREE.Vector3(this.x + 0.6, 2.4, 0), to = a.group.position.clone().add(new THREE.Vector3(0, 2, 0)); const mid = from.clone().lerp(to, k); const len = from.distanceTo(mid) || 0.01; this.rope.position.copy(mid); this.rope.scale.set(1, len, 1); this.rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mid.clone().sub(from).normalize()); } }
 
     // lane
-    this.x += (LANES[this.lane] - this.x) * Math.min(1, dt * 11);
+    if (this.slideT > 0) { this.slideT -= dt; this.slideKick *= Math.max(0, 1 - dt * 3.2); } else this.slideKick = 0;
+    this.x += (LANES[this.lane] + this.slideKick - this.x) * Math.min(1, dt * 11);
 
     // vertical
     if (this.fly > 0) {
@@ -410,9 +430,11 @@ export class Game {
     // ---- khan progression: the trial holds the khan open until it resolves (never auto-wins at the boundary)
     if (this.khan < 0) { this.khan = this.startKhan; this.enterKhan(); }
     if (this.thirstActive && !this.boss) { this.khanWaterT = (this.khanWaterT ?? 1.2) - dt; if (this.khanWaterT <= 0) { this.khanWaterT = 1.8 + this.random(); this.spawnWater(Math.floor(this.random() * 3), -60, false); } }
-    if (!this.boss && !this.encounterDone && this.zoneDist >= ZONE_LEN - ENC_LEN) this.startEncounter();
-    if (!this.boss && this.zoneDist >= ZONE_LEN) this.advanceKhan();
-    if (this.boss) this.updateEncounter(dt);
+    if (!this.boss && !this.finisher && !this.encounterDone && this.zoneDist >= trialAt(zi0(this)) - Math.max(60, this.speed * 5) && !this.nearFlagged) { this.nearFlagged = true; this.audio.setEncounterNear?.(true); }
+    if (!this.boss && !this.finisher && !this.encounterDone && this.zoneDist >= trialAt(zi0(this))) this.startEncounter();
+    if (!this.boss && !this.finisher && this.zoneDist >= this.khanLen(this.khan)) this.advanceKhan(); // the finisher holds the khan like the trial did
+    if (this.finisher) this.updateFinisher(dt); else if (this.boss) this.updateEncounter(dt);
+    if (!this.boss && !this.finisher) this.updateKhanContent(dtReal, dt);
     if (this.state !== 'running') return;
 
     // thirst (khan 2): the heat bar runs for the whole khan; the trial drains it faster
@@ -428,8 +450,8 @@ export class Game {
     this.tutorialHints();
 
     // spawning (regular rows; reduced during trials)
-    this.spawnDist -= this.speed * dt;
-    const inBoss = !!this.boss;
+    if (!this.finisher) this.spawnDist -= this.speed * dt;
+    const inBoss = !!this.boss || !!this.finisher;
     if (this.spawnDist <= 0) {
       // trials stay readable: regular traffic is thinned out while a khan's mechanic is on stage (PRD §2 "clarity before complexity")
       const skip = inBoss ? this.random() < (this.boss.zone === 1 ? 0.5 : 0.78) : false;
@@ -449,13 +471,15 @@ export class Game {
 
     // HUD
     const zi = Math.max(0, this.khan), loop = this.lap;
-    HUD.hud({ score: this.score(), coins: this.coinsRun, dist: Math.floor(this.dist), khanNum: khanLabel(zi) + (loop > 0 && this.mode === 'endless' ? ' — دور ' + faNum(loop + 1) : ''), khanName: ZONES[zi].name, khanFrac: Math.min(1, this.zoneDist / ZONE_LEN), khan: zi, cleared: this.mode === 'campaign' ? this.store.data.campaign.cleared : this.run.bosses.map((n) => n > 0) });
+    HUD.hud({ score: this.score(), coins: this.coinsRun, dist: Math.floor(this.dist), khanNum: khanLabel(zi) + (loop > 0 && this.mode === 'endless' ? ' — دور ' + faNum(loop + 1) : ''), khanName: ZONES[zi].name, khanFrac: Math.min(1, this.zoneDist / this.khanLen(zi)), khan: zi, cleared: this.mode === 'campaign' ? this.store.data.campaign.cleared : this.run.bosses.map((n) => n > 0) });
     const pws = [];
     if (this.fly > 0) pws.push({ type: 'feather', frac: Math.min(1, this.fly / upgradeValue(this.store.data, 'feather')) });
     if (this.invT > 0) pws.push({ type: 'mace', frac: Math.min(1, this.invT / 5) });
     if (this.magnet > 0) pws.push({ type: 'cup', frac: Math.min(1, this.magnet / upgradeValue(this.store.data, 'magnet')) });
     HUD.powerups(pws);
     HUD.bossBar(this.bossBarDelay > 0 ? null : this.boss);
+    if (this.side && !this.side.resolved) HUD.sideObjective({ icon: this.side.def.icon, name: this.side.def.name, progress: sideLabel(this.side, faNum), done: this.side.done });
+    else if (this.side && this.side.resolved && !this._sideHidden) { this._sideHidden = true; HUD.sideObjective(null); }
     this.audio.intensity = clamp((this.speed - 14) / 16, 0, 1) * 0.7 + (inBoss ? 0.3 : 0);
     this.world.setStreak?.(this.reducedMotion ? 0 : clamp((this.speed - 17) / 10, 0, 1)); // speed streaks once Rakhsh is at full gallop
   }
@@ -491,32 +515,14 @@ export class Game {
   }
   coachDone(kind) { if (this.coachKind && (!kind || this.coachKind === kind)) { this.coachKind = ''; Notify.coachDone(); this.slowT = Math.min(this.slowT, 0.25); } }
   /** Telegraphed attack: the attacked lanes light up on the road, the open lane glows (text only via coach). */
-  telegraph(dangerLanes, safeLane, ttl = 1.5, kind = 'default') { Notify.telegraph(dangerLanes, safeLane, ttl, kind); this.rakhshReact('warn'); }
+  telegraph(dangerLanes, safeLane, ttl = 1.5, kind = 'default') { Notify.telegraph(dangerLanes, safeLane, ttl + (this.eventWarnBonus || 0), kind); this.rakhshReact('warn'); }
   deferUnlock(icon, text) { Notify.defer({ icon, text }); }
 
-  /** A coach card: shown while the world slows down so it can actually be read (bible §5). */
-  coach(key, m, ttl = 2.6, slow = 1.2) {
-    if (Notify.coaching) return false;
-    this.coachKind = key;
-    Notify.coach({ gesture: m.gesture, title: m.title, sub: m.sub, ttl });
-    this.slowT = Math.max(this.slowT, slow);
-    return true;
-  }
-  /** first-time-only coach (persisted in settings.hintsShown) */
-  coachOnce(key, m, ttl = 2.6, slow = 1.2) {
-    const st = this.store.data.settings; st.hintsShown = st.hintsShown || {};
-    if (st.hintsShown[key]) return false;
-    st.hintsShown[key] = true; this.store.save(); return this.coach(key, m, ttl, slow);
-  }
-  coachDone(kind) { if (this.coachKind && (!kind || this.coachKind === kind)) { this.coachKind = ''; Notify.coachDone(); this.slowT = Math.min(this.slowT, 0.25); } }
-  /** Telegraphed attack: the attacked lanes light up on the road, the open lane glows (text only via coach). */
-  telegraph(dangerLanes, safeLane, ttl = 1.5, kind = 'default') { Notify.telegraph(dangerLanes, safeLane, ttl, kind); this.rakhshReact('warn'); }
-  deferUnlock(icon, text) { Notify.defer({ icon, text }); }
 
   // ------------------------------------------------------------------ khan / encounters
   advanceKhan() {
     const cleared = this.encounterDone; // the only way to reach a khan's boundary is through its trial
-    this.zoneDist = Math.max(0, this.zoneDist - ZONE_LEN); this.encounterDone = false;
+    this.zoneDist = Math.max(0, this.zoneDist - this.khanLen(this.khan)); this.encounterDone = false;
     const wasLast = this.khan === KHANS - 1;
     this.khan = wasLast ? 0 : this.khan + 1;
     if (wasLast) { this.lap++; this.bonus += 500; Notify.banner({ title: 'دور ' + faNum(this.lap + 1), sub: 'سفر ادامه دارد — پاداش دور: ' + faNum(500) + ' امتیاز', tone: 'teal', icon: 'star', ttl: 2.4 }); this.audio.play('khan'); }
@@ -537,6 +543,8 @@ export class Game {
       if (unlocked) this.deferUnlock('book', 'کارت تازه در شاهنامه‌نامه: ' + z.name);
       this.platform.event('khan_enter', { zone: zi, lap: this.lap, mode: this.mode });
     }
+    this.audio.setAmbience?.(zi);
+    this.setupKhanContent(zi);
     // thirst is the khan-2 mechanic for the whole khan (PRD §10); the trial at the end drains it faster
     this.thirstActive = zi === 1; this.thirst = 100; HUD.thirst(zi === 1 ? 100 : null);
     if (zi === 1) Notify.push({ kind: 'info', text: 'گرما بالا می‌رود — قطره‌های چشمه را بگیر', icon: 'sun' });
@@ -546,6 +554,9 @@ export class Game {
   startEncounter() {
     const zone = Math.max(0, this.khan) % KHANS;
     this.boss = createEncounter(zone);
+    this.closeChoice(); if (this.puzzlePrompt) { this.puzzlePrompt = null; this.hideWindowPrompt(); } this.envActive = null; HUD.haze(0); this.slideT = 0; this.eventWarnBonus = this.pathChoice === 'safe' ? PATH_EFFECTS.safe.warningSeconds : 0;
+    this.onEvent({ type: 'trialEnd' });
+    this.audio.setBossKind?.(zone);
     this.audio.setBoss(true);
     this.director = directorFor(zone);
     this.director.start(this, this.boss);
@@ -568,33 +579,250 @@ export class Game {
     b.next -= dt; // every director counts down on b.next; the countdown lives here so none can forget it
     this.director.update(this, b, dt);
     // a timed window that silently expired closes its prompt
-    if (this.windowPrompt) { if (b.windows[this.windowPrompt] > 0) Notify.promptTime(b.windows[this.windowPrompt]); else this.hideWindowPrompt(); }
+    if (this.windowPrompt) { if (b.windows[this.windowPrompt] > 0) Notify.promptTime(b.windows[this.windowPrompt]); else this.hideWindowPrompt(true); }
     if (b.zone === 3) HUD.ability({ frac: 1 - Math.max(0, b.extra.revealCd || 0) / 4, ready: !(b.extra.revealCd > 0), name: 'نامِ یزدان' });
     if (this.bossBarDelay > 0) { this.bossBarDelay -= dt; HUD.bossBar(null); } else HUD.bossBar(b);
   }
 
-  winEncounter() {
-    const b = this.boss; if (!b) return;
+  /** A trial is won: the director plays its scripted finisher (2.2 s, Rostam's final blow / Rakhsh's rear), then the rewards. */
+  beginFinisher(b) {
     this.director.cleanup(this); this.hideWindowPrompt();
-    const zone = b.zone, def = b.def;
     this.boss = null; this.audio.setBoss(false); this.encounterDone = true; this.encounterFailed = false;
-    this.zoneDist = Math.min(this.zoneDist, ZONE_LEN - 50); // a short victory ride to the khan boundary (a trial may hold the khan for a long time)
+    this.finisher = { zone: b.zone, boss: b, t: 0, dur: 2.2 };
+    HUD.bossBar(null); this.weakOnAll(false);
+    this.graceT = Math.max(this.graceT, 2.8); this.audio.stinger?.('bossDown');
+    this.platform.event('boss_finisher', { zone: b.zone, elapsed: Math.round(b.elapsed * 10) / 10, hits: b.stats.hits, mistakes: b.stats.mistakes });
+  }
+  updateFinisher(dt) {
+    const f = this.finisher; f.t += dt; const k = Math.min(1, f.t / f.dur);
+    if (this.director.finisher) this.director.finisher(this, f.boss, k, dt);
+    if (f.t >= f.dur) { this.finisher = null; this.completeEncounter(f.boss); }
+  }
+  /** rewards of a won trial (after the finisher) */
+  completeEncounter(b) {
+    const zone = b.zone, def = b.def;
+    this.zoneDist = Math.min(this.zoneDist, this.khanLen(zone) - 50); // a short victory ride to the khan boundary (a trial may hold the khan for a long time)
     this.run.bosses[zone]++;
     const gained = addBondXp(this.store.data.rakhsh, 10 + (b.stats.hits === 0 ? 5 : 0));
     this.store.update((s) => {
       s.stats['boss' + zone] = (s.stats['boss' + zone] || 0) + 1;
       s.records.bossesDefeated++;
-      if (!s.treasure.includes(def.treasure)) { s.treasure.push(def.treasure); this.platform.event('collection_discover', { kind: 'treasure', id: def.treasure }); this.deferUnlock('star', 'یادگار تازه در گنجینه: ' + (def.treasureName || def.treasure)); }
+      if (!s.treasure.includes(def.treasure)) { s.treasure.push(def.treasure); this.platform.event('collection_discover', { kind: 'treasure', id: def.treasure }); this.deferUnlock('star', 'یادگار تازه در گنجینه: ' + relicName(def.treasure)); }
       if (this.mode === 'campaign') applyCampaignResult(s, zone, true);
     });
     this.bonus += 250;
-    this.audio.play('win'); this.rakhshReact('rear');
-    this.platform.event('boss_defeat', { zone, elapsed: Math.round(b.elapsed * 10) / 10, hits: b.stats.hits, mistakes: b.stats.mistakes });
+    this.rakhshReact('rear'); // the 'bossDown' stinger (beginFinisher) carries the victory
+    this.platform.event('boss_defeat', { zone, elapsed: Math.round(b.elapsed * 10) / 10, hits: b.stats.hits, mistakes: b.stats.mistakes, grades: { ...this.gradeCounts } });
     if (gained > 0) { this.deferUnlock('horse', 'پیوند رستم و رخش: سطح ' + faNum(this.store.data.rakhsh.bond)); this.platform.event('bond_level_up', { bond: this.store.data.rakhsh.bond }); }
-    if (zone === KHANS - 1) { this.startVictory(this.mode === 'campaign'); return; }
+    this.resolveSideObjective?.(true);
     Notify.banner({ title: 'خان فتح شد', sub: def.win + ' — ' + faNum(250) + ' امتیاز', tone: 'teal', icon: 'trophy', ttl: 2.8 });
     this.checkMissionToasts();
     this.graceT = Math.max(this.graceT, 2.5);
+  }
+  /** the Div Sepid trial (last khan) keeps its own victory sequence */
+  winEncounter() {
+    const b = this.boss; if (!b) return;
+    this.director.cleanup(this); this.hideWindowPrompt();
+    const zone = b.zone;
+    this.boss = null; this.audio.setBoss(false); this.encounterDone = true; this.encounterFailed = false;
+    this.zoneDist = Math.min(this.zoneDist, this.khanLen(zone) - 50);
+    this.run.bosses[zone]++;
+    const gained = addBondXp(this.store.data.rakhsh, 10 + (b.stats.hits === 0 ? 5 : 0));
+    this.store.update((s) => {
+      s.stats['boss' + zone] = (s.stats['boss' + zone] || 0) + 1;
+      s.records.bossesDefeated++;
+      if (!s.treasure.includes(b.def.treasure)) { s.treasure.push(b.def.treasure); this.platform.event('collection_discover', { kind: 'treasure', id: b.def.treasure }); this.deferUnlock('star', 'یادگار تازه در گنجینه: ' + relicName(b.def.treasure) + (RELIC_PERKS[b.def.treasure] ? ' — ' + RELIC_PERKS[b.def.treasure].desc : '')); }
+      if (this.mode === 'campaign') applyCampaignResult(s, zone, true);
+    });
+    this.bonus += 250;
+    this.platform.event('boss_defeat', { zone, elapsed: Math.round(b.elapsed * 10) / 10, hits: b.stats.hits, mistakes: b.stats.mistakes, grades: { ...this.gradeCounts } });
+    this.audio.stinger?.('bossDown');
+    this.startVictory(this.mode === 'campaign');
+  }
+  onPhaseChange(enc) {
+    const n = enc.phaseIndex + 1, total = enc.def.phases.length;
+    this.audio.setBossPhase?.(enc.phaseIndex, total); // the engine escalates the music and plays the 'phase' sting
+    Notify.banner({ title: (enc.def.phaseTitles && enc.def.phaseTitles[enc.phaseIndex]) || ('مرحلهٔ ' + faNum(n)), sub: enc.def.phases[enc.phaseIndex].label, tone: 'rose', icon: 'alert', ttl: 2.0 });
+    this.bossBarDelay = Math.max(this.bossBarDelay, 1.7); // the phase card owns the top of the screen, like the trial title card
+    this.shake = Math.max(this.shake, this.reducedMotion ? 0 : 0.16);
+    this.platform.event('boss_phase', { zone: enc.zone, phase: n, total });
+  }
+  /** a soft in-trial note (army broken, shade found): a gold popup near the boss — never a text message during a trial */
+  softNote(text) {
+    const a = this.chainActor(); const p = this._tgt;
+    if (a) a.group.getWorldPosition(p); else p.set(this.x, 2.4, -6);
+    HUD.popup({ pos: p, camera: this.camera, vw: this.vw, vh: this.vh, text, tone: 'bonus', dy: 60 });
+  }
+  weakOnAll(on) { for (const k of ['lion', 'dragon', 'olad', 'arjang']) this.weakOn(k, on); }
+  /** defeat: the boss turns into black smoke (research §6.2: no gore) — pooled normal-blend sprites */
+  smokeAt(pos, size = 3) {
+    const s = this.fx.smokes.find((x) => !x.active) || this.fx.smokes[0];
+    s.active = true; s.t = 0; s.size = size; s.sprite.position.copy(pos); s.sprite.position.y += size * 0.3; s.sprite.visible = true; s.sprite.material.opacity = 0.85;
+    this.world.burst(pos, 16, '#2a1a3a');
+  }
+  khanLen(zone) { return KHAN_LEN[Math.max(0, Math.min(6, zone | 0))]; }
+  /** ride distance (from khan start) at which the khan's trial begins — QA scripts jump here */
+  trialAt(zone) { return trialAt(Math.max(0, Math.min(6, zone ?? this.khan))); }
+
+  // ------------------------------------------------------------------ khan content (events.js): side objective · events · fragments · puzzle · «راه»
+  setupKhanContent(zone) {
+    this._sideHidden = false;
+    const seed = (this.runSeed ^ (zone * 2246822519) ^ (this.lap * 3266489917)) >>> 0;
+    this.side = createSideState(pickSideObjective(zone, seed));
+    this.env = planEvents(zone, seed, this.pathChoice === 'gold').map((e) => ({ ...e, started: false }));
+    this.fragments = planFragments(zone, seed).map((f) => ({ ...f, spawned: false }));
+    this.puzzle = createPuzzle(zone, seed); this.puzzleAt = RIDE_MARKS.puzzle * trialAt(zone); this.puzzleSpawned = false; this.spots = [];
+    this.midMarked = false; this.eventWarnBonus = 0; this.khanCoinMul = 1; this.coinFrac = 0; this.pathChoice = null; this.envActive = null; this.hazeAmount = 0; this.slideT = 0;
+    HUD.sideObjective({ icon: this.side.def.icon, name: this.side.def.name, progress: sideLabel(this.side, faNum), done: false });
+    HUD.haze(0); this.closeChoice();
+    this.openChoice();
+    this.platform.event('khan_content', { zone, side: this.side.def.id, events: this.env.map((e) => e.kind), puzzle: this.puzzle.def.type });
+  }
+  /** the «راه» choice: two cards while the ride is still calm; time is slowed, the safe path is taken after 6 s */
+  openChoice() {
+    this.choiceT = 4; // slowed game seconds (~9 s real time) before the safe path is taken by default
+    HUD.choice(PATH_CHOICE, (id) => this.pickPath(id));
+  }
+  pickPath(id) {
+    if (this.choiceT <= 0) return;
+    this.choiceT = 0; this.pathChoice = id === 'gold' ? 'gold' : 'safe';
+    const eff = PATH_EFFECTS[this.pathChoice];
+    if (eff.coinMultiplier) this.khanCoinMul = eff.coinMultiplier;
+    if (eff.extraEvent && this.env.length < 2) { const extra = planEvents(this.khan, (this.runSeed ^ 0x5bd1) >>> 0, true); const e = extra[extra.length - 1]; if (e && !this.env.some((x) => x.started)) this.env.push({ ...e, started: false }); }
+    if (eff.warningSeconds) this.eventWarnBonus = eff.warningSeconds;
+    HUD.choice(null);
+    Notify.banner({ title: this.pathChoice === 'gold' ? 'راهِ زر' : 'راهِ امن', sub: PATH_CHOICE.find((c) => c.id === this.pathChoice).desc, tone: this.pathChoice === 'gold' ? 'gold' : 'teal', icon: this.pathChoice === 'gold' ? 'coin' : 'shield', ttl: 2.0 });
+    this.audio.play('equip'); this.platform.event('path_choice', { zone: this.khan, path: this.pathChoice });
+  }
+  closeChoice() { this.choiceT = 0; HUD.choice(null); }
+  updateKhanContent(dtReal, dt) {
+    const zone = Math.max(0, this.khan), ride = trialAt(zone);
+    if (this.choiceT > 0) { this.choiceT -= dtReal; this.slowT = Math.max(this.slowT, 0.25); if (this.choiceT <= 0) { this.choiceT = 0.01; this.pickPath('safe'); } }
+    if (this.puzzlePrompt) { this.puzzlePrompt.t -= dt; Notify.promptTime(Math.max(0, this.puzzlePrompt.dur - this.puzzlePrompt.t)); if (this.puzzlePrompt.t >= this.puzzlePrompt.dur) { this.puzzlePrompt = null; Notify.promptMiss(); this.audio.play('miss'); this.puzzleResult(puzzleProgress(this.puzzle, { type: 'tap', grade: 'miss' })); } }
+    if (!this.midMarked && this.zoneDist >= RIDE_MARKS.mid * ride) { this.midMarked = true; this.onEvent({ type: 'mid' }); }
+    // environmental events
+    for (const e of this.env) if (!e.started && this.zoneDist >= e.at * ride) { e.started = true; this.envActive = createEvent(e.kind, this.runSeed); this.platform.event('env_event', { zone, kind: e.kind }); }
+    if (this.envActive) {
+      for (const c of tickEvent(this.envActive, dt, this.random)) {
+        if (c.cmd === 'banner') { const d = this.envActive.def; Notify.banner({ title: d.name, sub: d.text, tone: 'rose', icon: 'alert', ttl: 2.0 }); this.audio.play('event'); this.audio.play(d.cue); }
+        else if (c.cmd === 'telegraph') this.telegraph(c.lanes, c.safe, c.ttl, c.kind);
+        else if (c.cmd === 'spawn') {
+          // every event spawn takes a lane that is clear around its arrival (clearLane): an event never stacks a second
+          // jump on top of regular traffic in the same lane
+          const lane = this.clearLane(c.lane, c.kind === 'firewhirl' ? -100 : c.kind === 'ember' ? -84 : -72);
+          if (lane < 0 && c.kind !== 'ghost') { this.envActive.next = Math.min(this.envActive.next, 0.3); continue; } // no clear lane yet: retry shortly
+          if (c.kind === 'boulder') { const s = this.spawnObstacle('boulder', lane, -72, { zone, vz: c.vz, bossAttack: false }); if (s) s.event = 'rock'; }
+          else if (c.kind === 'ember') { const s = this.spawnObstacle('ember', lane, -84, { zone }); if (s) s.event = 'ember'; }
+          else if (c.kind === 'firewhirl') { const s = this.spawnObstacle('firewhirl', lane, -100, { zone, vz: c.vz }); if (s) { s.vx = c.vx; s.soft = true; } }
+          else if (c.kind === 'ghost') this.spawnObstacle('ghost', lane, -72, { zone, ghostKind: 'full' });
+        }
+        else if (c.cmd === 'gates') this.spawnGates(c.lane);
+        else if (c.cmd === 'haze') { this.hazeAmount = c.amount; HUD.haze(c.amount, this.envActive.kind === 'spores' ? '#c77dff' : '#e0c080'); }
+        else if (c.cmd === 'slide') { this.slideT = c.on ? 4 : 0; if (c.on) { this.audio.play('event'); this.rakhshReact('warn'); } }
+        else if (c.cmd === 'bonus') this.eventWarnBonus = Math.max(this.eventWarnBonus, c.seconds);
+        else if (c.cmd === 'end') { this.envActive = null; this.eventWarnBonus = this.pathChoice === 'safe' ? PATH_EFFECTS.safe.warningSeconds : 0; }
+      }
+    }
+    // hidden fragments: spawn just ahead of the rider when their ride position approaches
+    for (const f of this.fragments) if (!f.spawned && this.zoneDist >= f.at * ride - 120) { f.spawned = true; const p = this.spawnPowerup('fragment', f.lane, -120); if (p) { p.high = f.high; p.frag = f; if (this.pathChoice === 'safe' || this.effects.reveal || this.effects.fragmentHint) { p.group.children[0].scale.setScalar(2.6); } } }
+    // the narrative puzzle: three spots / cups / taps spaced along the ride
+    const pz = this.puzzle;
+    if (pz && pz.state === 'idle') {
+      if (!this.puzzleSpawned && this.zoneDist >= this.puzzleAt - 120) {
+        this.puzzleSpawned = true; pz.state = 'active';
+        if (pz.def.type === 'order') { pz.seq.forEach((lane, i) => { const p = this.spawnPowerup('spot', lane, -120 - i * 42); if (p) { p.spotIndex = i; p.spotKind = pz.def.spot; this.buildSpot(p, pz.def.spot, i === 0); this.spots.push(p); } }); }
+        else if (pz.def.type === 'pick') { for (let l = 0; l < 3; l++) { const p = this.spawnPowerup('cup', l, -120); if (p) { p.real = l === pz.real; this.buildCup(p, p.real); } } }
+        else if (pz.def.type === 'tap') { this.puzzleTapAt = [0, 42, 84]; this.puzzleTaps = 0; }
+        Notify.push({ kind: 'info', text: 'معما: ' + pz.def.text, icon: pz.def.icon });
+        this.platform.event('puzzle', { zone, puzzle: pz.def.name, state: 'start' });
+      }
+    } else if (pz && pz.state === 'active' && pz.def.type === 'tap' && this.puzzleTaps < 3 && !this.puzzlePrompt && this.zoneDist >= this.puzzleAt + this.puzzleTapAt[this.puzzleTaps] - 6) {
+      this.puzzleTaps++; this.puzzlePrompt = { t: 0, dur: 1.0 + (this.effects.windowBonus || 0) };
+      Notify.prompt('puzzle', this.puzzlePrompt.dur, pz.def.zone === 2 ? 'خروشِ رخش!' : 'نعره!'); this.audio.play('snort'); this.rakhshReact(pz.def.zone === 2 ? 'rear' : 'warn');
+    }
+    if (pz && pz.state === 'active' && pz.def.type === 'order') for (const sp of this.spots) if (sp.active) this.markSpot(sp, sp.spotIndex === pz.step);
+  }
+  /** a narrative spot (campfire / shade / banner gate / brazier): the next one in the order glows turquoise, the others stay dim */
+  buildSpot(p, kind, lit) {
+    const g = p.group; g.clear();
+    const spr = sprite(lit ? '#7be0c8' : '#e9dcc0', 3, lit ? 0.7 : 0.25); spr.position.y = 1.2; g.add(spr); p.inner = spr;
+    const base = mesh(geo('cyl', 0.9, 1.1, 0.14, 14), toon('#5a4a3a', { hard: true }), 0, 0.07, 0, 0, 0, 0, false); g.add(base);
+    if (kind === 'ember' || kind === 'torch') { const fl = mesh(geo('cone', 0.4, 1.1, 7), toon(lit ? '#ff7a1a' : '#6a5a4a', { em: lit ? '#ff4a00' : '#000000', ei: lit ? 1.8 : 0, hard: true }), 0, 0.7, 0, 0, 0, 0, false); g.add(fl); p.inner = fl; }
+    else if (kind === 'gate') { g.add(mesh(geo('box', 2.2, 0.18, 0.18), toon('#8a5a2a', { hard: true }), 0, 2.6, 0, 0, 0, 0, false)); g.add(mesh(geo('box', 0.18, 2.6, 0.18), toon('#8a5a2a', { hard: true }), -1.0, 1.3, 0, 0, 0, 0, false)); g.add(mesh(geo('box', 0.18, 2.6, 0.18), toon('#8a5a2a', { hard: true }), 1.0, 1.3, 0, 0, 0, 0, false)); const flag = mesh(geo('box', 0.9, 0.6, 0.04), toon(lit ? '#2bb3a3' : '#b8a98a', { hard: true, em: lit ? '#1f8a7e' : '#000', ei: 0.5 }), 0.4, 2.2, 0, 0, 0, 0, false); g.add(flag); p.inner = flag; }
+    else { g.add(mesh(geo('sph', 1.4, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: lit ? '#7be0c8' : '#9aa89a', transparent: true, opacity: lit ? 0.3 : 0.14, depthWrite: false, side: THREE.DoubleSide }), 0, -0.1, 0, 0, 0, 0, false)); }
+    g.visible = true; p.lit = lit;
+  }
+  markSpot(p, lit) {
+    if (!p || p.lit === lit) return; p.lit = lit;
+    p.group.traverse((o) => { if (o.isSprite) o.material.color.set(lit ? '#7be0c8' : '#e9dcc0'); });
+    const dome = p.group.children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry'); if (dome) { dome.material.color.set(lit ? '#7be0c8' : '#9aa89a'); dome.material.opacity = lit ? 0.3 : 0.14; }
+  }
+  /** three cups by the spring (khan 4): the real one is calm gold, the witch's cups pulse violet */
+  buildCup(p, real) {
+    const b = buildPowerup('cup'); const g = p.group; g.clear(); g.add(b.group); p.inner = b.inner; p.ring = b.ring;
+    const spr = b.group.children[0]; spr.material = spr.material.clone(); spr.material.color.set(real ? '#ffd873' : '#c060ff'); spr.scale.set(real ? 1.7 : 2.8, real ? 1.7 : 2.8, 1); // the witch's cups pulse violet
+    if (!real) b.inner.scale.setScalar(1.25);
+    g.visible = true; p.violet = !real;
+  }
+  puzzleSpot(p) { const r = puzzleProgress(this.puzzle, { type: 'spot', index: p.spotIndex }); this.impactAt(this._tgt.set(p.x, 1.0, 0), false, r === 'failed' ? '#c77dff' : '#7be0c8'); this.puzzleResult(r); }
+  pickCup(real) { const r = puzzleProgress(this.puzzle, { type: 'pick', real }); this.impactAt(this._tgt.set(this.x, 1.2, 0), false, real ? '#ffd873' : '#c060ff'); if (!real) { this.audio.play('magic'); this.stumbleT = 0.4; } this.puzzleResult(r); }
+  puzzleTap() {
+    const pp = this.puzzlePrompt; if (!pp) return; const grade = gradeTiming(pp.t, pp.dur); this.puzzlePrompt = null; this.hideWindowPrompt();
+    this.gradeCounts[grade] = (this.gradeCounts[grade] || 0) + 1; this.rakhshReact('rear'); this.audio.play(grade === 'miss' ? 'miss' : 'khan');
+    HUD.popup({ pos: this._tgt.set(this.x, 3, -1), camera: this.camera, vw: this.vw, vh: this.vh, text: gradeLabel(grade), tone: grade === 'perfect' ? 'perfect' : grade === 'late' ? 'late' : 'good' });
+    this.puzzleResult(puzzleProgress(this.puzzle, { type: 'tap', grade }));
+  }
+  puzzleResult(r) {
+    if (!r) return; const pz = this.puzzle;
+    if (r === 'done') { pz.state = 'done'; this.bonus += 120; this.coinsRun += pz.def.reward; this.run.coins += pz.def.reward; this.run.puzzles++; this.audio.play('puzzleOk'); Notify.push({ kind: 'reward', text: pz.def.name + ' — ' + faNum(pz.def.reward) + ' سکه', icon: pz.def.icon }); this.deferUnlock('star', 'معما گشوده شد: ' + pz.def.name); this.platform.event('puzzle', { zone: this.khan, puzzle: pz.def.name, state: 'done' }); }
+    else if (r === 'failed') { pz.state = 'failed'; this.audio.play('puzzleBad'); Notify.danger(pz.def.name + ' — از دست رفت', 'alert'); this.platform.event('puzzle', { zone: this.khan, puzzle: pz.def.name, state: 'failed' }); for (const sp of this.spots) if (sp.active) { sp.active = false; sp.group.visible = false; } }
+    else this.audio.play('puzzleOk');
+  }
+  collectFragment(p) {
+    const f = p.frag; if (!f) return;
+    const zone = Math.max(0, this.khan), key = fragmentKey(zone, f.index), d = this.store.data;
+    const isNew = !(d.fragments && d.fragments[key]);
+    d.fragments = d.fragments || {}; if (isNew) d.fragments[key] = true;
+    const s = this.store.data; s.stats.fragments = (s.stats.fragments || 0) + 1; this.store.save();
+    this.run.fragments++; this.bonus += 60; this.coinsRun += isNew ? 40 : 15; this.run.coins += isNew ? 40 : 15;
+    this.audio.play('collect'); this.audio.play('chestOpen');
+    HUD.popup({ pos: this._tgt.set(this.x, 2.6, -2), camera: this.camera, vw: this.vw, vh: this.vh, text: 'یادگار ' + faNum(totalFragments(s)), tone: 'bonus' });
+    this.onEvent({ type: 'fragment' });
+    this.platform.event('fragment_collect', { zone, index: f.index, total: totalFragments(s) });
+    if ([0, 1, 2].every((i) => s.fragments[fragmentKey(zone, i)])) this.deferUnlock('star', 'هر سه یادگارِ ' + ZONES[zone].name + ' یافته شد — یادداشتِ تازه در گنجینه');
+  }
+  /** banner gates (khan 5): a gate row across the road; the marked gate carries coins */
+  spawnGates(lane) {
+    for (let l = 0; l < 3; l++) { const s = this.spawnObstacle('high', l, -96, { zone: 4, len: 1 }); if (s) { s.ignore = true; s.gate = true; } } // the gate row is a bonus, never a hazard
+    this.spawnCoinLine(lane, -96, 'flat');
+  }
+  /** game events feed the side objective (events.js) */
+  /** A lane for an environmental spawn: the preferred one unless another obstacle (traffic or an earlier event spawn) sits
+   *  within `span` units of its arrival depth; then a lane without one. With every spawn rolling at road speed the picture at
+   *  arrival is the picture now, so an event never demands two jumps in a row. */
+  clearLane(preferred, z, span = 30) {
+    const busy = (l) => this.slots.some((s) => s.active && !s.ghost && !s.ignore && s.lane === l && s.z > z - span && s.z < z + span);
+    if (!busy(preferred)) return preferred;
+    const free = [0, 1, 2].filter((l) => !busy(l));
+    return free.length ? free[Math.floor(this.random() * free.length)] : -1; // a full row nearby: the event waits (never stacks on traffic)
+  }
+  onEvent(ev) {
+    if (!this.side) return;
+    const before = this.side.done || this.side.failed;
+    progressSide(this.side, ev);
+    if (!before && (this.side.done || this.side.failed)) {
+      if (this.side.done) { this.audio.play('collect'); HUD.popup({ pos: this._tgt.set(this.x, 2.6, -2), camera: this.camera, vw: this.vw, vh: this.vh, text: 'هدفِ جانبی انجام شد', tone: 'bonus' }); }
+      else Notify.danger('هدفِ جانبی از دست رفت', 'alert');
+      this.platform.event('side_objective', { zone: this.khan, id: this.side.def.id, state: this.side.done ? 'done' : 'failed' });
+    }
+  }
+  /** the side objective pays out only when the khan's trial is won */
+  resolveSideObjective(won) {
+    const st = this.side; if (!st) return 0;
+    let reward = 0;
+    if (won && st.done && !st.resolved) { st.resolved = true; reward = st.def.reward; this.coinsRun += reward; this.run.coins += reward; this.run.sideObjectives++; this.deferUnlock('scroll', 'هدفِ جانبی کامل شد: ' + st.def.text + ' (' + faNum(reward) + ' سکه)'); this.platform.event('side_objective', { zone: this.khan, id: st.def.id, state: 'rewarded', reward }); }
+    else if (won && !st.resolved) { st.resolved = true; this.platform.event('side_objective', { zone: this.khan, id: st.def.id, state: st.failed ? 'failed' : 'unresolved' }); }
+    return reward;
   }
 
   failEncounter(reason) {
@@ -604,7 +832,7 @@ export class Game {
     this.boss = null; this.audio.setBoss(false); this.encounterDone = true;
     this.deathCause = reason === 'thirst' ? 'thirst' : reason === 'timeout' ? 'timeout' : 'boss';
     this.platform.event('boss_fail', { zone: b.zone, reason, phase: b.phaseIndex, progress: b.progress });
-    this.audio.play('fail');
+    this.audio.stinger?.('defeat');
     this.die(true);
   }
 
@@ -612,17 +840,153 @@ export class Game {
   retryEncounterAfterRevive() {
     if (!this.encounterFailed) return;
     this.encounterFailed = false; this.encounterDone = false;
-    this.zoneDist = ZONE_LEN - ENC_LEN - 2;
+    this.zoneDist = trialAt(Math.max(0, this.khan)) - 2; this.nearFlagged = true;
   }
 
   toast(text) { return Notify.push({ kind: 'info', text }); }
-  showWindowPrompt(kind) { this.windowPrompt = kind; Notify.prompt(kind, this.boss?.windows[kind] || 1.15, { counter: 'اکنون بزن!', finale: 'ضربهٔ نهایی!', aid: 'یاری رخش!', capture: 'کمند!' }[kind] || 'اکنون!'); }
-  hideWindowPrompt() { if (!this.windowPrompt) return; this.windowPrompt = null; Notify.clearPrompt(); }
+  showWindowPrompt(kind) {
+    this.windowPrompt = kind; const secs = this.boss?.windows[kind] || 1.15; this.winDur[kind] = secs;
+    Notify.prompt(kind, secs, { counter: 'اکنون بزن!', finale: 'ضربهٔ نهایی!', aid: 'یاری رخش!', capture: 'کمند!' }[kind] || 'اکنون!');
+  }
+  /** `miss`: the window expired unused — the ring closes red, a short miss cue, and the reason is shown */
+  hideWindowPrompt(miss = false) {
+    if (!this.windowPrompt) return;
+    const kind = this.windowPrompt; this.windowPrompt = null;
+    if (miss) { Notify.promptMiss(); this.audio.play('miss'); this.gradeCounts.miss++; this.platform.event('timing_grade', { grade: 'miss', kind, zone: this.boss?.zone ?? this.khan }); Notify.danger(kind === 'aid' ? 'دیر شد! شیر به رخش جست' : kind === 'capture' ? 'دیر شد! اولاد از کمند گریخت' : kind === 'finale' ? 'دیر شد! گرز از دست رفت' : 'دیر شد! پنجرهٔ ضربه بسته شد', 'alert'); }
+    else Notify.clearPrompt();
+  }
   rakhshReact(kind) { this.reactKind = kind; this.reactT = kind === 'rear' ? 0.7 : 0.55; if (kind === 'warn') this.audio.play('snort'); }
+
+  // ------------------------------------------------------------------ action chain (feel.js)
+  /** pooled bolt / ring / flash meshes for the action chain; built once, reused every run */
+  buildFx() {
+    this.fx = { bolts: [], rings: [], flashes: [] };
+    this.chainOffset = new THREE.Vector3(); this._hand = new THREE.Vector3(); this._tgt = new THREE.Vector3(); this._tmp = new THREE.Vector3();
+    const coreMat = toon('#fff1b0', { em: '#ffb300', ei: 1.5, hard: true });
+    for (let i = 0; i < 3; i++) {
+      const g = new THREE.Group(); g.visible = false;
+      const glow = sprite('#ffd873', 1.7, 0.85); g.add(glow);
+      const core = new THREE.Mesh(geo('oct', 0.24), coreMat); core.castShadow = false; g.add(core);
+      const trail = []; for (let k = 0; k < 5; k++) { const s = sprite('#ffb347', 0.95 - k * 0.13, 0.6 - k * 0.09); g.add(s); trail.push(s); }
+      this.scene.add(g);
+      this.fx.bolts.push({ group: g, glow, core, trail, active: false, t: 0, dur: FEEL.FLIGHT, from: new THREE.Vector3(), to: new THREE.Vector3(), target: null, offset: new THREE.Vector3(), prev: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] });
+    }
+    const ringGeo = geo('tor', 1, 0.05, 6, 36);
+    for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; m.castShadow = false; this.scene.add(m); this.fx.rings.push({ mesh: m, active: false, t: 0, dur: 0.4, size: 3 }); }
+    for (let i = 0; i < 5; i++) { const s = sprite('#fff8e7', 2, 0); s.visible = false; this.scene.add(s); this.fx.flashes.push({ sprite: s, active: false, t: 0, dur: 0.22, size: 4 }); }
+    this.fx.smokes = [];
+    for (let i = 0; i < 3; i++) { const m = new THREE.SpriteMaterial({ map: Tex.glow(), color: '#1a1330', transparent: true, opacity: 0, depthWrite: false }); const s = new THREE.Sprite(m); s.visible = false; this.scene.add(s); this.fx.smokes.push({ sprite: s, active: false, t: 0, dur: 0.9, size: 3 }); }
+  }
+  /**
+   * Launch the action chain: Rostam winds up → a bolt (or Rakhsh) travels to the target → impact → progress.
+   * kind: 'mace' | 'bolt' | 'lasso' | 'dagger' | 'light' | 'rear'. target: Object3D (tracked) or null (the hero itself);
+   * onImpact() runs on the impact frame (progress, rewards). The grade shapes the score, the shake and the popup.
+   */
+  launchChain(kind, { grade = 'good', target = null, offset = null, color = '#ffe9a8', big = false, onImpact = null, meta = null, flight } = {}) {
+    const c = startChain(this.feel, kind, { grade, big, meta, flight });
+    this.chainTarget = target; this.chainOnImpact = onImpact; this.chainColor = color;
+    this.chainOffset.copy(offset || _zero);
+    this.audio.play(kind === 'lasso' ? 'whoosh' : kind === 'light' ? 'magic' : 'whoosh');
+    this.platform.event('timing_grade', { grade, kind, zone: this.boss?.zone ?? this.khan });
+    this.gradeCounts[grade] = (this.gradeCounts[grade] || 0) + 1;
+    return c;
+  }
+  /** the tap's grade for a live window: how much of the window had elapsed when the player tapped */
+  gradeFor(kind) {
+    const b = this.boss; const w = this.winDur[kind] || 1.15; const left = b ? b.windows[kind] : 0;
+    return gradeTiming(Math.max(0, w - left), w, 1 + (this.effects.perfectBonus || 0));
+  }
+  updateChain(dt) {
+    const ev = tickChain(this.feel, dt);
+    if (ev.launched) this.onChainLaunch(ev.chain);
+    if (ev.impacted) this.onChainImpact(ev.chain);
+  }
+  handPos(out) { this.hero.group.updateMatrixWorld(true); this.hero.armR.hand.getWorldPosition(out); return out; }
+  onChainLaunch(c) {
+    if (c.kind === 'rear') { this.rakhshReact('rear'); return; }
+    const hand = this.handPos(this._hand);
+    if (c.kind === 'light') { this.spawnRing(hand, '#c77dff', 8, 0.6); this.spawnFlash(hand, '#e6d6ff', 5); return; }
+    const b = this.fx.bolts.find((x) => !x.active) || this.fx.bolts[0];
+    b.active = true; b.t = 0; b.dur = c.flight; b.target = this.chainTarget; b.offset.copy(this.chainOffset); b.kind = c.kind;
+    b.from.copy(hand); for (const p of b.prev) p.copy(hand);
+    b.group.visible = true; b.group.position.copy(hand);
+    const col = c.kind === 'lasso' ? '#e0b05a' : c.kind === 'dagger' ? '#dfe8ff' : this.chainColor;
+    b.glow.material.color.set(col); b.core.material = c.kind === 'lasso' ? this._ropeMat || (this._ropeMat = toon('#d9c9a0', { hard: true, em: '#8a6a30', ei: 0.4 })) : this._boltMat || (this._boltMat = toon('#fff1b0', { em: '#ffb300', ei: 1.5, hard: true }));
+    for (const s of b.trail) s.material.color.set(col);
+    this.targetPos(b.to); b.group.scale.setScalar(c.kind === 'lasso' ? 1.3 : 1);
+  }
+  targetPos(out) {
+    const t = this.chainTarget;
+    if (t && t.getWorldPosition) { t.getWorldPosition(out); out.add(this.chainOffset); } else out.set(this.x, 1.6, -4).add(this.chainOffset);
+    return out;
+  }
+  onChainImpact(c) {
+    const p = this.targetPos(this._tgt);
+    this.impactAt(p, c.big, c.color || this.chainColor);
+    const a = this.chainActor(); if (a) this.flinch(a, c.big);
+    HUD.popup({ pos: p, camera: this.camera, vw: this.vw, vh: this.vh, text: '−' + faNum(1), tone: 'damage' });
+    HUD.popup({ pos: p, camera: this.camera, vw: this.vw, vh: this.vh, text: gradeLabel(c.grade), tone: c.grade === 'perfect' ? 'perfect' : c.grade === 'late' ? 'late' : 'good', dy: 34 });
+    if (c.grade !== 'miss') this.bonus += gradePoints(c.grade);
+    if (c.grade === 'perfect') this.actions.perfects++;
+    this.shake = Math.max(this.shake, this.reducedMotion ? 0 : shakeFor(c.grade, c.big));
+    this.platform.haptic(c.big ? 28 : 18);
+    this.audio.play(c.big ? 'hitBig' : 'hit'); if (c.grade === 'perfect') this.audio.play('weakpoint');
+    const fn = this.chainOnImpact; this.chainOnImpact = null; if (fn) fn(c);
+  }
+  chainActor() { const z = this.boss?.zone ?? this.finisher?.zone; const k = ['lion', null, 'dragon', 'witch', 'olad', 'arjang', null][z]; return k ? this.actors[k] : (z === 6 ? this.div : null); }
+  /** impact: shards + flash + expanding ring at a world position */
+  impactAt(p, big, color = '#ffe9a8') {
+    _v.copy(p); this.world.burst(_v, big ? 34 : 24, color);
+    this.spawnFlash(p, color, big ? 6 : 4); this.spawnRing(p, color, big ? 4.5 : 3, big ? 0.5 : 0.38);
+    if (!this.store.data.settings.lowFlash) Notify.flash();
+  }
+  spawnRing(p, color, size, dur) { const r = this.fx.rings.find((x) => !x.active) || this.fx.rings[0]; r.active = true; r.t = 0; r.dur = dur; r.size = size; r.mesh.position.copy(p); r.mesh.material.color.set(color); r.mesh.visible = true; }
+  spawnFlash(p, color, size) { const f = this.fx.flashes.find((x) => !x.active) || this.fx.flashes[0]; f.active = true; f.t = 0; f.size = size; f.sprite.position.copy(p); f.sprite.material.color.set(color); f.sprite.visible = true; }
+  /** enemy reaction: shake + knock-back on the model root (eased back), weak point flares */
+  flinch(a, big = false) {
+    a.hitT = big ? 0.55 : 0.4; a.hitMax = a.hitT;
+    if (a.weak) { a.weakFlare = 1; }
+  }
+  updateFlinch(a, dt) {
+    const node = a.root || a.group;
+    if (a.hitT > 0) {
+      a.hitT = Math.max(0, a.hitT - dt); const k = a.hitT / (a.hitMax || 0.4);
+      node.rotation.z += Math.sin(a.hitT * 46) * 0.14 * k; node.position.z += 0.6 * k * k;
+      if (a.weakFlare > 0) { a.weakFlare = Math.max(0, a.weakFlare - dt * 2.2); }
+    } else if (a.weakFlare > 0) a.weakFlare = Math.max(0, a.weakFlare - dt * 2.2);
+  }
+  updateFx(dt) {
+    for (const b of this.fx.bolts) {
+      if (!b.active) continue;
+      b.t += dt; const k = Math.min(1, b.t / b.dur);
+      if (b.target) this.targetPos(b.to);
+      _v.lerpVectors(b.from, b.to, k); _v.y += Math.sin(k * Math.PI) * 0.6; // a slight arc
+      b.group.position.copy(_v);
+      b.glow.material.opacity = 0.85 * (1 - k * 0.3);
+      b.core.rotation.x += dt * 14; b.core.rotation.y += dt * 9;
+      // trail: each sprite lags one step behind (positions shifted every frame; no allocations)
+      for (let i = b.prev.length - 1; i > 0; i--) b.prev[i].copy(b.prev[i - 1]); b.prev[0].copy(_v);
+      for (let i = 0; i < b.trail.length; i++) { const s = b.trail[i], q = b.prev[i]; s.position.set(q.x - _v.x, q.y - _v.y, q.z - _v.z); s.material.opacity = (0.55 - i * 0.09) * (1 - k * 0.5); }
+      if (k >= 1) { b.active = false; b.group.visible = false; }
+    }
+    for (const r of this.fx.rings) { if (!r.active) continue; r.t += dt; const k = r.t / r.dur; if (k >= 1) { r.active = false; r.mesh.visible = false; continue; } const e = 1 - Math.pow(1 - k, 2); r.mesh.scale.setScalar(0.4 + e * r.size); r.mesh.material.opacity = 0.9 * (1 - k); }
+    for (const f of this.fx.flashes) { if (!f.active) continue; f.t += dt; const k = f.t / f.dur; if (k >= 1) { f.active = false; f.sprite.visible = false; continue; } f.sprite.scale.setScalar(f.size * (0.5 + k * 0.8)); f.sprite.material.opacity = 0.95 * (1 - k); }
+    for (const s of this.fx.smokes) { if (!s.active) continue; s.t += dt; const k = s.t / s.dur; if (k >= 1) { s.active = false; s.sprite.visible = false; continue; } const e = 1 - Math.pow(1 - k, 2); s.sprite.scale.setScalar(s.size * (0.6 + e * 1.6)); s.sprite.position.y += dt * 0.8; s.sprite.material.opacity = 0.85 * (1 - k); }
+    // weak-point markers pulse while visible
+    for (const k in this.actors) { const a = this.actors[k]; if (!a.weak || !a.weak.visible) continue; const s = a.weak.userData.size * (1 + Math.sin(this.t * 9) * 0.14) + (a.weakFlare || 0) * 1.2; a.weak.scale.set(s, s, 1); a.weak.material.opacity = 0.65 + Math.sin(this.t * 9) * 0.2 + (a.weakFlare || 0) * 0.3; }
+  }
+  /** weak-point marker on a boss rig bone (created on first use; shown by the directors while a window is live) */
+  weak(kind, bone, x, y, z, color = '#ffd34d', size = 1.6) {
+    const a = this.actors[kind] || this.actor(kind);
+    if (!a.weak) { a.weak = sprite(color, size, 0.8); a.weak.userData.size = size; const n = bone && a.rig?.node ? (a.rig.has(bone) ? a.rig.node(bone) : a.group) : a.group; n.add(a.weak); }
+    a.weak.position.set(x, y, z); a.weak.material.color.set(color); return a.weak;
+  }
+  weakOn(kind, on) { const a = this.actors[kind]; if (a && a.weak) a.weak.visible = !!on; }
   animateActor(kind, dt, st) {
     const a = this.actors[kind]; if (!a) return;
-    if (kind === 'lion') animateLion(a, dt, st); else if (kind === 'dragon') { animateDragon(a, dt, st); if (a.hitT > 0) { a.hitT -= dt; a.group.rotation.z = Math.sin(a.hitT * 40) * 0.12; } else a.group.rotation.z = 0; }
+    if (kind === 'lion') animateLion(a, dt, st); else if (kind === 'dragon') animateDragon(a, dt, st);
     else if (kind === 'witch') animateWitch(a, dt, st); else if (kind === 'olad') animateOlad(a, dt, st); else if (kind === 'arjang') animateArjang(a, dt, st);
+    this.updateFlinch(a, dt); // enemy reaction to a landed strike (feel.js): shake + knock-back on the model root
   }
   /** Witch trial: the "یادکرد نام یزدان" light marks the real obstacle of the current wave. */
   revealReal() {
@@ -652,14 +1016,14 @@ export class Game {
       this.store.update((s) => { s.records.victories++; if (this.mode === 'campaign') applyCampaignResult(s, 6, true); });
       this.div.group.rotation.z = 0; this.div.group.position.y = 0; this.divMode = 'far'; this.divT = 0;
       for (const k in this.actors) this.actors[k].group.visible = false;
-      this.audio.play('win');
+      this.audio.stinger?.(this.mode === 'campaign' ? 'campaignComplete' : 'bossDown');
       if (this.mode === 'campaign') {
         this.state = 'over';
         Notify.banner({ title: 'مازندران آزاد شد', sub: 'کی‌کاووس بینا شد — هفت‌خان فتح شد', tone: 'gold', icon: 'trophy', ttl: 3 });
         this.deathCause = 'won'; this.finalizeRun();
         return;
       }
-      this.encounterDone = true; this.zoneDist = Math.min(this.zoneDist, ZONE_LEN - 50);
+      this.encounterDone = true; this.zoneDist = Math.min(this.zoneDist, this.khanLen(6) - 50);
       Notify.banner({ title: 'مازندران آزاد شد', sub: 'کی‌کاووس بینا شد — دور ' + faNum(this.lap + 2), tone: 'gold', icon: 'trophy', ttl: 3 });
       this.state = 'running'; this.graceT = 2.5; this.boss = null;
       this.checkMissionToasts();
@@ -694,11 +1058,11 @@ export class Game {
     if (fromTrial) this.deathCause = this.deathCause === 'obstacle' ? 'boss' : this.deathCause;
     this.audio.play('caught'); this.shake = 0.7; this.divMode = 'catch'; this.divT = 99;
     if (this.livesLeft > 0) {
-      this.livesLeft--; this.state = 'reviving'; this.dieT = 0; this.audio.play('revive'); Notify.push({ kind: 'success', text: 'جانِ رستم! برخاستی', icon: 'heart' }); this.divMode = 'near'; this.divT = 2.5;
+      this.livesLeft--; this.state = 'reviving'; this.dieT = 0; this.audio.stinger?.('revive'); Notify.push({ kind: 'success', text: 'جانِ رستم! برخاستی', icon: 'heart' }); this.divMode = 'near'; this.divT = 2.5;
       return;
     }
     if (this.freeRevives > 0) {
-      this.freeRevives--; this.state = 'reviving'; this.dieT = 0; this.audio.play('revive'); Notify.push({ kind: 'success', text: 'پرِ سیمرغ — رخش برخاست!', icon: 'horse' }); this.divMode = 'near'; this.divT = 2.5;
+      this.freeRevives--; this.state = 'reviving'; this.dieT = 0; this.audio.stinger?.('revive'); Notify.push({ kind: 'success', text: 'پرِ سیمرغ — رخش برخاست!', icon: 'horse' }); this.divMode = 'near'; this.divT = 2.5;
       this.platform.event('rakhsh_skill_use', { skill: 'phoenix' });
       return;
     }
@@ -716,7 +1080,7 @@ export class Game {
     this.graceT = 3; this.invT = 1.5; this.speed = 10; this.divMode = 'far'; this.divT = 0;
     this.deathCause = 'obstacle';
     this.retryEncounterAfterRevive();
-    this.audio.resume(); this.audio.play('revive');
+    this.audio.resume(); this.audio.stinger?.('revive');
     this.platform.event('revive', { method, dist: Math.floor(this.dist) });
     return true;
   }
@@ -736,7 +1100,7 @@ export class Game {
     this.state = 'over';
     const sc = this.score(), d = this.store.data, newBest = sc > d.records.best, dist = Math.floor(this.dist);
     const maxed = Object.keys(UPGRADES).some((key) => d.upgrades[key] >= UPGRADES[key].max) ? 1 : 0;
-    const metrics = { coins: this.coinsRun, jumps: this.run.jumps, ducks: this.run.ducks, dist, khan: this.run.khan, laps: this.lap, runs: 1, maxedUpgrade: maxed, powerups: this.run.powerups, smashed: this.run.smashed, feathers: this.run.feathers, victories: this.run.victories, bestScore: sc, coinsSingle: this.coinsRun, lapsSingle: this.lap, boss0: this.run.bosses[0], boss1: this.run.bosses[1], boss2: this.run.bosses[2], boss3: this.run.bosses[3], boss4: this.run.bosses[4], boss5: this.run.bosses[5], boss6: this.run.bosses[6] };
+    const metrics = { coins: this.coinsRun, jumps: this.run.jumps, ducks: this.run.ducks, dist, khan: this.run.khan, laps: this.lap, runs: 1, maxedUpgrade: maxed, powerups: this.run.powerups, smashed: this.run.smashed, feathers: this.run.feathers, victories: this.run.victories, bestScore: sc, coinsSingle: this.coinsRun, lapsSingle: this.lap, fragments: this.run.fragments, sideObjectives: this.run.sideObjectives, puzzles: this.run.puzzles, boss0: this.run.bosses[0], boss1: this.run.bosses[1], boss2: this.run.bosses[2], boss3: this.run.bosses[3], boss4: this.run.bosses[4], boss5: this.run.bosses[5], boss6: this.run.bosses[6] };
     this.store.update((s) => {
       recordRunCompletion(s);
       if (this.mode === 'campaign') s.campaign.runs = (s.campaign.runs || 0) + 1;
@@ -749,6 +1113,7 @@ export class Game {
       s.stats.jumps += this.run.jumps; s.stats.ducks += this.run.ducks; s.stats.powerups += this.run.powerups; s.stats.smashed += this.run.smashed; s.stats.feathers += this.run.feathers;
       s.stats.counters = (s.stats.counters || 0) + this.actions.counters; s.stats.dodges = (s.stats.dodges || 0) + this.actions.dodges; s.stats.perfects = (s.stats.perfects || 0) + this.actions.perfects;
       s.stats.playSeconds += this.runT;
+      s.stats.fragments = (s.stats.fragments || 0) + this.run.fragments; s.stats.sideObjectives = (s.stats.sideObjectives || 0) + this.run.sideObjectives; s.stats.puzzles = (s.stats.puzzles || 0) + this.run.puzzles;
     });
     const done = applyRunMetrics(d, metrics);
     const won = checkAchievements(d);
@@ -759,8 +1124,10 @@ export class Game {
       won: this.won, completed: this.completed, mode: this.mode, bestCombo: this.combo.best, comboPoints: this.combo.points,
       actions: { ...this.actions }, blessings: this.blessings.map((id) => getBlessing(id)?.name || id), next: suggestNext(d, this.run),
       cleared: this.run.bosses.map((n, i) => n > 0), seed: this.runSeed,
+      sideObjectives: this.run.sideObjectives, fragments: this.run.fragments, puzzles: this.run.puzzles, grades: { ...this.gradeCounts },
     };
     this.summary = summary;
+    if (this.won && this.completed) this.audio.setScene?.('end');
     UI.over({ score: sc, best: d.records.best, coins: this.coinsRun, dist, newBest, done, achievements: won, feed: Notify.drainFeed(), ...summary });
     this.platform.event('run_end', { runId: this.runId, score: sc, dist, khan: this.run.khan, won: this.won, mode: this.mode, cause: this.deathCause, bestCombo: this.combo.best });
     // cloud: publish score + save (offline-first: silently skipped when offline)
@@ -780,7 +1147,7 @@ export class Game {
       s.group.clear();
     }
     s.active = false; if (s.group) s.group.visible = false;
-    s.ownMaterials = false; s.ghost = false; s.timed = null; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null;
+    s.ownMaterials = false; s.ghost = false; s.timed = null; s.struck = false; s.soft = false; s.event = null; s.warned = false; s.dive = false; s.spear = false; s.duel = false; s.feint = null; s.shift = null; s.second = false; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null;
   }
 
   moveStuff(dt) {
@@ -790,16 +1157,19 @@ export class Game {
       if (!s.active) continue;
       s.z += (this.speed + s.vz) * dt;
       s.group.position.z = s.z;
+      if (s.vx) { s.x += s.vx * dt; s.group.position.x = s.x; s.lane = s.x < -1.15 ? 0 : s.x > 1.15 ? 2 : 1; }
       if (s.tick) s.tick(this.t, dt);
+      // event spawns (rockslide boulders, ember rain) ring their lane once, ~1.4 s before contact — the boss telegraph's language
+      if (s.event && !s.warned && running && s.z > -(this.speed + s.vz) * 1.4) { s.warned = true; this.telegraph([s.lane], null, 1.3, s.event); }
       if (s.legs) { s.legs[0].rotation.x = Math.sin(this.t * 14) * 0.7; s.legs[1].rotation.x = -Math.sin(this.t * 14) * 0.7; }
       if (s.ghost) { const k = clamp((s.z + 10) / 12, 0, 1); const flick = 0.55 + Math.sin(this.t * 16 + s.z) * 0.18; s.group.traverse((o) => { if (o.isMesh && o.material && o.material.opacity !== undefined && o.userData.ghost) o.material.opacity = flick * (1 - k); }); s.group.visible = k < 0.98; }
       if (s.revealT > 0) { s.revealT -= dt; if (s.marker) s.marker.material.opacity = Math.min(1, s.revealT * 2); if (s.revealT <= 0 && s.marker) s.marker.visible = false; }
       // timed strike targets (lion pounce / Div Sepid finale): open the window when close, expire when it passes
-      if (s.timed && running) {
+      if (s.timed && running && !s.struck) {
         const contact = s.len / 2 + HERO_HALF_D;
         if (!s.timedPrompted && s.z > s.timedTrigger) {
           s.timedPrompted = true;
-          if (openWindow(this.boss, s.timed, 1.15 + this.effects.windowBonus)) { this.showWindowPrompt(s.timed); this.platform.event('boss_window', { kind: s.timed }); }
+          if (openWindow(this.boss, s.timed, 1.15 + this.effects.windowBonus + (s.timed === 'aid' ? (this.effects.aidBonus || 0) : 0))) { this.showWindowPrompt(s.timed); this.platform.event('boss_window', { kind: s.timed }); }
         }
         if (s.z > -contact && !(this.boss?.windows[s.timed] > 0)) { this.timedMiss(s); continue; }
         if (s.z > contact) { this.clearSlot(s); continue; }
@@ -827,7 +1197,7 @@ export class Game {
       c.y += (targetY - c.y) * Math.min(1, dt * 6);
       if (mk && c.z > -18 && c.z < 8) { c.x += (hx - c.x) * mk; c.y += (hy - c.y) * mk; c.z += (0.3 - c.z) * mk * 0.6; }
       if (running && Math.abs(c.z) < 1.5 && Math.abs(c.x - hx) < 1.15 && Math.abs(c.y - hy) < 1.45) {
-        c.active = false; this.coinsRun++; this.run.coins++; this.audio.play(n % 2 ? 'coin2' : 'coin'); continue;
+        c.active = false; this.run.coins++; this.coinFrac += this.khanCoinMul - 1; this.coinsRun++; while (this.coinFrac >= 1) { this.coinsRun++; this.coinFrac--; } this.audio.play(n % 2 ? 'coin2' : 'coin'); this.onEvent({ type: 'coin' }); continue;
       }
       _e.set(Math.PI / 2, 0, this.t * 3 + i * 0.2, 'YXZ'); _q.setFromEuler(_e);
       _v.set(c.x, c.y, c.z); _m.compose(_v, _q, _s);
@@ -844,8 +1214,8 @@ export class Game {
       if (w.z > 12) { w.active = false; continue; }
       if (running && Math.abs(w.z) < 1.4 && Math.abs(w.x - hx) < 1.2) {
         w.active = false;
-        if (w.mirage) { this.audio.play('magic'); this.thirst = Math.max(0, this.thirst - 8); this.speed *= 0.92; this.stumbleT = 0.35; Notify.danger('سراب بود! لرزان و کم‌رنگ یعنی دروغ', 'drop'); if (this.boss) this.boss.stats.mistakes++; this.platform.event('mirage_taken', { zone: 1 }); }
-        else { this.thirst = Math.min(100, this.thirst + 30); this.audio.play('water'); this.bonus += 20; this.addComboAction('water'); if (this.boss?.zone === 1) this.progressBoss('water_collected'); }
+        if (w.mirage) { this.audio.play('magic'); this.thirst = Math.max(0, this.thirst - 8); this.onEvent({ type: 'mirage' }); this.speed *= 0.92; this.stumbleT = 0.35; Notify.danger('سراب بود! لرزان و کم‌رنگ یعنی دروغ', 'drop'); if (this.boss) this.boss.stats.mistakes++; this.platform.event('mirage_taken', { zone: 1 }); }
+        else { this.thirst = Math.min(100, this.thirst + 30); this.audio.play('water'); this.bonus += 20; this.addComboAction('water'); if (this.boss?.zone === 1) { this.director?.onWater?.(this, this.boss, true); this.progressBoss('water_collected'); } this.onEvent({ type: 'water' }); }
         continue;
       }
       _v.set(w.x, 1.0 + Math.sin(this.t * 4 + wn) * 0.15, w.z); _s.set(1, 1, 1); _m.compose(_v, _q, _s);
@@ -864,10 +1234,13 @@ export class Game {
       if (!p.active) continue;
       p.z += this.speed * dt; p.group.position.z = p.z;
       if (p.inner) { p.inner.rotation.y = this.t * 2.2; p.inner.position.y = 1.3 + Math.sin(this.t * 3) * 0.15; }
+      if (p.violet && p.group.children[0] && p.group.children[0].material) p.group.children[0].material.opacity = 0.5 + Math.sin(this.t * 9) * 0.3;
       if (p.ring) p.ring.rotation.x = this.t * 1.3;
       if (p.z > 12) { p.active = false; p.group.visible = false; continue; }
-      if (running && Math.abs(p.z) < 1.6 && Math.abs(p.x - hx) < 1.3 && this.y < 3) {
-        p.active = false; p.group.visible = false; this.activate(p.type);
+      if (p.vx) { p.x += p.vx * dt; p.group.position.x = p.x; }
+      if (p.home && p.z < -6) { p.x += (hx - p.x) * Math.min(1, dt * 1.6); p.group.position.x = p.x; } // the finale mace flies to Rostam
+      if (running && Math.abs(p.z) < 1.6 && Math.abs(p.x - hx) < 1.3 && this.y < 3 && !(p.high && this.y < 1.0)) {
+        p.active = false; p.group.visible = false; this.activate(p.type, p);
       }
     }
   }
@@ -879,7 +1252,8 @@ export class Game {
     if (s.hitPlayer) return;
     if (s.kind === 'low' && this.y > 0.8) this.addComboAction('jump');
     else if (s.kind === 'high' && this.duckAmt > 0.55) this.addComboAction('duck');
-    else if (s.kind === 'full' && !s.bossAttack && this.lane !== s.lane) { this.addComboAction('dodge'); this.actions.dodges++; }
+    else if (s.kind === 'full' && !s.bossAttack && this.lane !== s.lane) { this.addComboAction('dodge'); this.actions.dodges++; this.bonus += this.relicEff?.scorePerDodge || 0; this.onEvent({ type: 'dodge' }); }
+    else if (s.kind !== 'full' && !s.bossAttack) this.onEvent({ type: 'dodge' });
   }
   onObstaclePassed(s) {
     if (s.timed || s.ghost) return;
@@ -898,17 +1272,16 @@ export class Game {
       Notify.danger(kind === 'aid' ? 'رخش جست را دفع کرد — دفعهٔ بعد یاری‌اش کن' : 'ضربه از دست رفت — گرز را دوباره بگیر');
       return;
     }
-    this.stumbleT = 0.7; this.shake = this.reducedMotion ? 0 : 0.3; this.speed *= 0.78; this.audio.play('stumble'); Notify.hit();
+    this.stumbleT = 0.7; this.shake = this.reducedMotion ? 0 : 0.3; this.speed *= 0.78; this.audio.play('stumble'); Notify.hit(); this.onEvent({ type: 'stumble' });
     this.divT = 4; this.divMode = 'near';
     this.deathCause = CAUSE_BY_ZONE[this.khan] || 'obstacle';
   }
-  /** Successful timed strike on a target slot (lion pounce / Div Sepid finale). */
+  /** Successful timed strike on a target slot (lion pounce / Div Sepid finale): the full action chain (feel.js). */
   timedStrike(slot, kind) {
-    this.clearSlot(slot);
-    _v.set(this.x, 1.6, -1); this.world.burst(_v, 18, '#ffe9a8');
-    this.shake = this.reducedMotion ? 0 : 0.2;
-    if (kind === 'aid') { this.rakhshReact('rear'); this.progressBoss('timed_aid'); }
-    else if (kind === 'finale') { this.progressBoss('finale_strike'); }
+    slot.struck = true; // the chain lands ~0.4 s later; the slot must not count as a miss meanwhile
+    const grade = this.gradeFor(kind);
+    if (kind === 'aid') this.launchChain('rear', { grade, big: true, target: slot.group, offset: _zero, color: '#ffb347', onImpact: (c) => { this.clearSlot(slot); this.progressBoss('timed_aid'); } });
+    else if (kind === 'finale') this.launchChain('mace', { grade, big: true, target: slot.group, offset: _zero, color: '#7be0c8', onImpact: (c) => { this.clearSlot(slot); this.progressBoss('finale_strike'); } });
   }
 
   collisions() {
@@ -932,7 +1305,7 @@ export class Game {
         Notify.push({ kind: 'success', text: 'پناه ایزدی یک برخورد را دفع کرد', icon: 'heart' }); this.audio.play('power'); this.platform.event('rakhsh_skill_use', { skill: 'guard' }); continue;
       }
       const changing = Math.abs(LANES[this.lane] - this.x) > 0.4;
-      const lethal = s.kind === 'full' && !(changing && margin < 0.5);
+      const lethal = s.kind === 'full' && !s.soft && !(changing && margin < 0.5);
       this.deathCause = s.bossAttack ? (CAUSE_BY_ZONE[this.khan] || 'obstacle') : lethal ? 'obstacle' : 'stumble';
       if (s.bossAttack && this.boss) this.boss.stats.hits++;
       if (lethal) { this.die(); return; }
@@ -953,14 +1326,24 @@ export class Game {
     if (this.divT > 0.6 && this.divMode === 'near') { this.deathCause = 'stumble'; this.die(); return; }
     this.divT = 4; this.divMode = 'near';
     this.stumbleT = 0.7; this.shake = this.reducedMotion ? 0 : 0.3; this.speed *= 0.72;
-    this.audio.play('stumble'); Notify.hit();
+    this.audio.play('stumble'); Notify.hit(); this.onEvent({ type: 'stumble' });
     this.store.data.stats.stumbles++;
     if (side) this.lane = this.prevLane;
     else if (s.kind === 'low' && this.grounded) { this.vy = 5.5; this.grounded = false; }
     s.ignore = true;
   }
-  activate(type) {
+  activate(type, p = {}) {
     const up = this.store.data.upgrades;
+    if (type === 'fragment') return this.collectFragment(p);
+    if (type === 'cup') return this.pickCup(!!p.real);
+    if (type === 'spot') return this.puzzleSpot(p);
+    if (type === 'torch') { // دیو سپید's cave: a lit torch lifts the darkness a step and pays a small bonus
+      this.torchesLit = (this.torchesLit || 0) + 1; this.world.setMood('dark', Math.max(0.22, 0.7 - 0.16 * this.torchesLit)); this.bonus += 50;
+      this.audio.play('collect'); this.softNote('مشعل روشن شد'); this.platform.event('torch', { n: this.torchesLit }); return;
+    }
+    if (type === 'shade') { // سایهٔ سرو (khan 2): Rakhsh cools under the cypress
+      this.director?.onShade?.(this, this.boss); this.audio.play('water'); this.platform.event('shade', { zone: 1 }); return;
+    }
     if (type === 'feather') { this.fly = Math.max(this.fly, 0) + upgradeValue(this.store.data, 'feather'); this.descending = false; this.duckT = 0; this.audio.play('flight'); this.coachDone(); this.run.feathers++; this.platform.event('powerup', { type }); this.spawnSkyTrail(); }
     else if (type === 'mace') { this.invT = upgradeValue(this.store.data, 'mace'); this.audio.play('power'); this.platform.event('powerup', { type }); }
     else { this.magnet = upgradeValue(this.store.data, 'magnet'); this.audio.play('power'); this.platform.event('powerup', { type }); }
@@ -999,6 +1382,10 @@ export class Game {
     if (kind === 'lassoHigh') k = 'high';
     if (kind === 'pounce') k = 'full';
     if (kind === 'finale') k = 'full';
+    if (kind === 'dive') { k = 'full'; len = 2.4; }
+    if (kind === 'spear') { k = 'full'; len = 2.6; }
+    if (kind === 'ember') { k = 'low'; len = 1.6; }
+    if (kind === 'firewhirl') { k = 'full'; len = 2.2; }
     if (kind === 'ghost') { ghost = true; k = o.ghostKind || 'full'; }
     const group = new THREE.Group(); let u, legs = null;
     if (kind === 'charger' && o.model === 'lion') { const L = buildLion(); group.add(L.group); u = { len: 1.8, halfW: 0.9, height: 3.2 }; legs = L.legs; }
@@ -1007,6 +1394,10 @@ export class Game {
     else if (kind === 'charger') { const b = buildObstacle('full', 5, 2); group.add(b.group); u = b.u; }
     else if (kind === 'pounce') { const L = buildLion(); L.group.rotation.x = 0.5; L.group.position.y = 0.9; group.add(L.group); u = { len: 2.6, halfW: 1.0, height: 3.2 }; legs = L.legs; } // the lion faces +Z: positive pitch = nose-down pounce
     else if (kind === 'finale') { u = this.buildFinale(group); }
+    else if (kind === 'dive') u = this.buildDive(group);
+    else if (kind === 'spear') u = this.buildSpear(group);
+    else if (kind === 'ember') u = this.buildEmber(group);
+    else if (kind === 'firewhirl') u = this.buildFirewhirl(group);
     else if (kind === 'fire') u = this.buildFire(group);
     else if (kind === 'boulder') u = this.buildBoulder(group);
     else if (kind === 'lassoLow' || kind === 'lassoHigh') { u = this.buildLasso(group, kind === 'lassoHigh'); lane = 1; }
@@ -1017,7 +1408,7 @@ export class Game {
     else { const b = buildObstacle(k, zone, len, Math.floor(this.random() * 2)); group.add(b.group); u = b.u; }
     this.clearSlot(s);
     s.group.add(group); s.group.visible = true; s.group.position.set(LANES[lane], 0, z);
-    Object.assign(s, { active: true, kind: k, lane, x: LANES[lane], z, len: u.len, halfW: u.halfW, height: u.height || 0, bottom: u.bottom || 0, tick: u.tick || null, legs, vz, ignore: false, ghost, ownMaterials: ghost, timed: o.timed || null, timedTrigger: o.timed ? (o.timed === 'finale' ? -17 : -15) : 0, timedPrompted: false, crossed: false, zone, bossAttack: !!o.bossAttack, challengeEvent: o.challengeEvent || null, wave: o.wave || 0, hitPlayer: false, marker: null, revealT: 0 });
+    Object.assign(s, { active: true, kind: k, lane, x: LANES[lane], z, len: u.len, halfW: u.halfW, height: u.height || 0, bottom: u.bottom || 0, tick: u.tick || null, legs, vz, ignore: false, ghost, ownMaterials: ghost, timed: o.timed || null, timedTrigger: o.timed ? (o.timed === 'finale' ? -17 : -15) : 0, timedPrompted: false, crossed: false, zone, bossAttack: !!o.bossAttack, challengeEvent: o.challengeEvent || null, wave: o.wave || 0, hitPlayer: false, marker: null, revealT: 0, dive: kind === 'dive', spear: kind === 'spear', duel: !!o.duel, feint: null, shift: null, second: !!o.second });
     return s;
   }
   buildFinale(g) {
@@ -1034,6 +1425,36 @@ export class Game {
     const gl = sprite('#ff8a2a', 1, 0.7); gl.scale.set(5, 5, 1); gl.position.y = 1.4; g.add(gl);
     const list = g.children;
     return { len: 2.2, halfW: 1.05, height: 3.2, tick: (t) => { list.forEach((f) => { if (f.userData.baseY) { f.scale.y = 0.85 + Math.sin(t * 18 + f.userData.ph) * 0.2; f.position.y = f.userData.baseY + Math.sin(t * 12 + f.userData.ph) * 0.15; } }); } };
+  }
+  /** the dragon's dive: a glowing streak falling onto the lane (narrower and faster than fire) */
+  buildDive(g) {
+    const flame = toon('#ff7a1a', { em: '#ff4a00', ei: 2.2, hard: true }), core = toon('#ffe08a', { em: '#ffb300', ei: 2.5, hard: true });
+    const body = mesh(geo('cone', 0.9, 3.4, 8), flame, 0, 1.6, 0, Math.PI * 0.5, 0, 0, false); g.add(body);
+    g.add(mesh(geo('cone', 0.45, 2.6, 8), core, 0, 1.6, 0.2, Math.PI * 0.5, 0, 0, false));
+    const gl = sprite('#ff8a2a', 1, 0.45); gl.scale.set(2.6, 2.6, 1); gl.position.y = 1.5; g.add(gl); // a halo, not a screen-filling wedge
+    return { len: 2.4, halfW: 0.95, height: 3.2, tick: (t) => { body.rotation.z = Math.sin(t * 20) * 0.08; gl.material.opacity = 0.38 + Math.sin(t * 18) * 0.1; } };
+  }
+  /** Arjang's thrown spear: a long shaft flying at the rider — change lanes (it cannot be jumped or ducked) */
+  buildSpear(g) {
+    const shaft = toon('#8a5a2a', { hard: true }), tip = toon('#dfe4ec', { hard: true, em: '#8aa0b0', ei: 0.2 });
+    g.add(mesh(geo('cyl', 0.07, 0.07, 3.4, 6), shaft, 0, 1.9, 0, Math.PI / 2, 0, 0, false));
+    g.add(mesh(geo('cone', 0.14, 0.5, 6), tip, 0, 1.9, 1.9, Math.PI / 2, 0, 0, false));
+    const gl = sprite('#ff9a3c', 1, 0.45); gl.scale.set(2.2, 2.2, 1); gl.position.y = 1.9; g.add(gl);
+    return { len: 2.6, halfW: 0.55, height: 3.2, tick: (t) => { gl.material.opacity = 0.35 + Math.sin(t * 14) * 0.12; } };
+  }
+  /** a falling ember spot (khan 6 event): a small fire patch on the lane — step out of it */
+  buildEmber(g) {
+    const f = mesh(geo('cone', 0.7, 1.4, 7), toon('#ff7a1a', { em: '#ff4a00', ei: 2.0, hard: true }), 0, 0.7, 0, 0, 0, 0, false); g.add(f);
+    const gl = sprite('#ff8a2a', 1, 0.6); gl.scale.set(3, 3, 1); gl.position.y = 0.8; g.add(gl);
+    return { len: 1.6, halfW: 0.9, height: 1.0, tick: (t) => { f.scale.y = 0.85 + Math.sin(t * 16) * 0.2; gl.material.opacity = 0.5 + Math.sin(t * 12) * 0.15; } };
+  }
+  /** a fire whirl crossing the road (khan 3 event): a tall spinning flame that drifts sideways (slot.vx) */
+  buildFirewhirl(g) {
+    const flame = toon('#ff7a1a', { em: '#ff4a00', ei: 2.2, hard: true }), core = toon('#ffe08a', { em: '#ffb300', ei: 2.5, hard: true });
+    const body = mesh(geo('cone', 1.1, 4.2, 8), flame, 0, 2.1, 0, 0, 0, 0, false); g.add(body);
+    g.add(mesh(geo('cone', 0.5, 3.2, 8), core, 0, 1.8, 0, 0, 0, 0, false));
+    const gl = sprite('#ff8a2a', 1, 0.7); gl.scale.set(5, 6, 1); gl.position.y = 2; g.add(gl);
+    return { len: 2.2, halfW: 1.0, height: 3.2, tick: (t) => { body.rotation.y = t * 7; gl.material.opacity = 0.6 + Math.sin(t * 15) * 0.15; } };
   }
   buildBoulder(g) {
     const ms = mesh(geo('cyl', 0.75, 0.75, 0.5, 14), toon('#8a8f98', { hard: true }), 0, 0.7, 0, Math.PI / 2, 0, 0);
@@ -1064,13 +1485,15 @@ export class Game {
     }
     w.active = true; w.mirage = mirage; w.x = LANES[lane]; w.z = z;
   }
+  spawnTorch(lane, z) { return this.spawnPowerup('torch', lane, z); }
+  spawnShade(lane, z) { return this.spawnPowerup('shade', lane, z); }
   spawnPowerup(forceType, forceLane, forceZ) {
     const p = this.pus.find((p) => !p.active);
     if (!p) return null;
     const type = forceType || ['feather', 'mace', 'cup'][Math.floor(this.random() * 3)];
     const b = buildPowerup(type);
     p.group.clear(); p.group.add(b.group); p.inner = b.inner; p.ring = b.ring;
-    p.type = type; p.active = true; p.z = forceZ ?? SPAWN_Z - 12; p.x = LANES[forceLane ?? Math.floor(this.random() * 3)];
+    p.type = type; p.active = true; p.z = forceZ ?? SPAWN_Z - 12; p.x = LANES[forceLane ?? Math.floor(this.random() * 3)]; p.home = false; p.high = false; p.violet = false; p.frag = null; p.spotIndex = -1; p.lit = false;
     p.group.position.set(p.x, 0, p.z); p.group.visible = true;
     p.finale = false;
     return p;
@@ -1079,6 +1502,11 @@ export class Game {
   // ------------------------------------------------------------------ actors & camera
   animateActors(dt) {
     const running = this.state === 'running';
+    // The home showcase (and the blessing sheet opened from it) shows Rostam alone: the chaser and every trial actor stay
+    // hidden until a run starts — selectBlessing() brings the Div in with its run-start reveal (divMode 'near').
+    const showcase = this.state === 'menu' || (this.state === 'blessingSelect' && !this.midRun);
+    this.div.group.visible = !showcase;
+    if (showcase) for (const k in this.actors) this.actors[k].group.visible = false;
     const inv = this.invT > 0, grace = this.graceT > 0;
     const lowFlash = this.store.data.settings.lowFlash;
     const aura = inv ? (lowFlash ? 0.18 : 0.32) : grace ? (Math.sin(this.t * 28) > 0 ? 0.28 : 0.04) : 0;
@@ -1088,6 +1516,7 @@ export class Game {
         speed: this.state === 'menu' ? 6 : this.speed, grounded: this.grounded, vy: this.vy, duck: this.duckAmt,
         lean: LANES[this.lane] - this.x, inv: inv || this.state === 'victory', stumble: this.stumbleT > 0 ? this.stumbleT : 0, aura, flying: this.fly > 0, dying,
         react: this.reactT > 0 ? this.reactKind : '', reactT: this.reactT,
+        act: this.feel && this.feel.chain ? Object.assign(this._act, { kind: this.feel.chain.kind, w: windupK(this.feel.chain), s: strikeK(this.feel.chain) }) : null,
       });
       this.hero.group.position.set(this.x, this.y, 0);
     }

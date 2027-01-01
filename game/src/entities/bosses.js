@@ -61,9 +61,10 @@ export function buildDragon() {
   return D;
 }
 export function animateDragon(D, dt, st) {
-  D.phase += dt * (st.charge > 0 ? 6 : 3.2);
-  const ph = D.phase, R = D.rig, charge = Math.min(1, st.charge || 0), open = st.open ? 1 : 0;
+  D.phase += dt * (st.charge > 0 ? 7 : 3.2);
+  const ph = D.phase, R = D.rig, charge = Math.min(1, st.charge || 0), open = st.open ? 1 : 0, dive = st.dive ? 1 : 0, hurt = st.hurt ? 1 : 0;
   R.reset();
+  if (hurt) { R.add('neck_1', 0.3, 0, 0.25); R.add('neck_2', 0.2, 0, 0.2); R.add('head', -0.4, 0.3, 0); R.add('jaw', 0.5, 0, 0); D.root.rotation.z = Math.sin(D.phase * 3) * 0.06; } // wounded: the neck reels, the jaw hangs open
   for (const w of D.wings) {
     R.rot(w.sx < 0 ? 'wing_L_inner' : 'wing_R_inner', 0, 0, w.sx * Math.sin(ph * 4) * (0.35 + charge * 0.15));
     R.rot(w.sx < 0 ? 'wing_L_outer' : 'wing_R_outer', 0, 0, w.sx * Math.sin(ph * 4 - 0.8) * 0.4);
@@ -73,12 +74,13 @@ export function animateDragon(D, dt, st) {
     const k = i + 1;
     R.rot('neck_' + k, Math.sin(ph * 1.3 - i * 0.5) * 0.06 + charge * (i < 2 ? 0.18 : -0.1) + open * 0.1 * (i + 1), Math.sin(ph * 0.7 - i * 0.4) * 0.05, 0);
   }
-  R.rot('head', Math.sin(ph * 1.3) * 0.08 + open * 0.2 + charge * 0.25, Math.sin(ph * 0.6) * 0.06, 0);
-  R.rot('jaw', open ? 0.55 : 0.08 + Math.sin(ph * 2) * 0.03, 0, 0);
+  R.rot('head', Math.sin(ph * 1.3) * 0.08 + open * 0.2 + charge * 0.25 + dive * 0.55, Math.sin(ph * 0.6) * 0.06, 0);
+  R.rot('jaw', open ? 0.55 : 0.08 + Math.sin(ph * 2) * 0.03 + dive * 0.45, 0, 0);
   D.tail.forEach((tb, i) => R.rot('tail_' + (i + 1), Math.sin(ph * 1.5 - i * 0.6) * 0.12, Math.sin(ph * 1.1 - i * 0.7) * 0.18, 0));
-  D.root.position.y = Math.sin(ph * 0.9) * 0.25;
-  D.root.rotation.z = Math.sin(ph * 0.5) * 0.04;
-  D.fireGlow.material.opacity = (open ? 0.85 : 0.18) + Math.sin(ph * 6) * 0.08 * open;
+  D.root.position.y = Math.sin(ph * 0.9) * 0.25 - dive * 0.6;
+  if (!hurt) D.root.rotation.z = Math.sin(ph * 0.5) * 0.04 + dive * Math.sin(ph * 9) * 0.05;
+  D.root.rotation.x = dive * -0.55; // the dive: nose down toward the lane
+  D.fireGlow.material.opacity = (open || dive ? 0.85 : 0.18) + Math.sin(ph * 6) * 0.08 * (open || dive ? 1 : 0);
   const s = (open ? 2.2 : 0.7) + Math.sin(ph * 5) * 0.25 * open;
   D.fireGlow.scale.set(s, s, 1);
 }
@@ -134,8 +136,10 @@ export function buildOlad() {
 }
 export function animateOlad(O, dt, st) {
   O.phase += dt * (st.swing ? 9 : 2);
-  const ph = O.phase, R = O.rig, swing = st.swing ? 1 : 0;
+  const ph = O.phase, R = O.rig, swing = st.swing ? 1 : 0, struggle = st.struggle ? 1 : 0, bound = st.bound ? 1 : 0;
   R.reset();
+  if (struggle) { R.add('body', 0, Math.sin(O.phase * 6) * 0.25, 0); R.add('head', 0, Math.sin(O.phase * 5) * 0.2, 0.1); } // he pulls against the rope
+  if (bound) { R.rot('arm_L_upper', 0.2, 0, 0.9); R.rot('arm_R_upper', 0.2, 0, -0.9); R.rot('arm_L_fore', 1.2); R.rot('arm_R_fore', 1.2); } // arms tied
   // the lasso arm rises and twirls the loop overhead; at rest the loop hangs beside the horse-less lord
   R.rot('arm_R_upper', 0.35 + swing * 1.3, 0, -0.2 - swing * 0.35);
   R.rot('arm_R_fore', 0.55 + swing * 0.5);
@@ -161,8 +165,9 @@ export function buildArjang() {
 }
 export function animateArjang(A, dt, st) {
   A.phase += dt * (st.run ? 10 : 2);
-  const ph = A.phase, R = A.rig, run = st.run ? 1 : 0;
+  const ph = A.phase, R = A.rig, run = st.run ? 1 : 0, tired = st.tired ? 1 : 0;
   R.reset();
+  if (tired) { R.rot('body', 0.22, 0, 0); R.rot('head', 0.18, Math.sin(ph * 0.8) * 0.08, 0); R.rot('arm_L_upper', -0.2, 0, 0.3); } // exhausted: bent forward, spear low
   A.legs.forEach((l, i) => {
     const k = i ? 'leg_R' : 'leg_L';
     R.rot(k + '_upper', Math.sin(ph + i * Math.PI) * 0.8 * run);
@@ -180,5 +185,5 @@ export function animateArjang(A, dt, st) {
   R.move('body', 0, Math.abs(Math.sin(ph)) * 0.06 * run, 0);
   R.rot('body', 0.05 * run);
   A.group.rotation.x = st.run ? 0.2 : 0;
-  A.aura.material.opacity = 0.12 + Math.sin(ph * 2) * 0.05 + run * 0.2;
+  A.aura.material.opacity = 0.12 + Math.sin(ph * 2) * 0.05 + run * 0.2 - tired * 0.1;
 }
