@@ -107,7 +107,7 @@ jobs:
           TAG="${GITHUB_REF_NAME#v}"
           cp rel/game/android/app/build/outputs/apk/release/app-release.apk "haft-khan-$TAG.apk" 2>/dev/null || cp rel/app-release.apk "haft-khan-$TAG.apk"
           cp rel-web/index.html "haft-khan-$TAG-web.html"
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             haft-khan-*-web.html
