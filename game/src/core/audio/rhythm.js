@@ -108,6 +108,17 @@ export const DRUM_PATTERNS = {
     '10/8': [mk(20, 'X0 B10'), mk(20, 'X0 B8 T12 T14')],
     '5/8': [mk(10, 'X0 T4'), mk(10, 'X0 T6 T8')],
   },
+  // hoof (2.3): Rakhsh's canter — weak-weak-STRONG per stride of four sixteenths (stride ≈ 1.8–2.6 Hz at the ride
+  // tempos); two variants per metre so the bed breathes (the second drops a stride every other bar)
+  hoof: {
+    '6/8': [mk(12, 't0 t1 D3 t4 t5 D7 t8 t9 D11'), mk(12, 't0 t1 D3 t4 t5 D7')],
+    '2/4': [mk(8, 't0 t1 D3 t4 t5 D7'), mk(8, 't0 t1 D3 t5 t6 D7')],
+    '3/4': [mk(12, 't0 t1 D3 t4 t5 D7 t8 t9 D11'), mk(12, 't0 t1 D3 t4 t5 D7')],
+    '7/8': [mk(14, 't0 t1 D3 t4 t5 D7 t9 t10 D12'), mk(14, 't0 t1 D3 t4 t5 D7')],
+    '4/4': [mk(16, 't0 t1 D3 t4 t5 D7 t8 t9 D11 t12 t13 D15'), mk(16, 't0 t1 D3 t4 t5 D7 t8 t9 D11')],
+    '10/8': [mk(20, 't0 t1 D3 t4 t5 D7 t8 t9 D11 t12 t13 D15 t16 t17 D19'), mk(20, 't0 t1 D3 t4 t5 D7 t10 t11 D13 t16 t17 D19')],
+    '5/8': [mk(10, 't0 t1 D3 t4 t5 D7'), mk(10, 't0 t1 D3 t6 t7 D9')],
+  },
 };
 
 /** Parse a grid string into stroke events (validating the length against the meter). */
