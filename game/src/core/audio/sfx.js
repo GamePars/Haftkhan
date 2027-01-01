@@ -14,7 +14,7 @@ export const SFX_NAMES = ['coin', 'coin2', 'jump', 'land', 'duck', 'lane', 'stum
 export const UI_NAMES = ['click', 'open', 'close', 'success', 'error', 'buy', 'tab'];
 export const STINGER_NAMES = ['victory', 'defeat', 'bossDown', 'campaignComplete', 'revive'];
 /** nominal peak (0..1, relative) used by the voice table to steal "the quietest" voice first */
-export const CUE_PEAK = { coin: 0.1, coin2: 0.1, click: 0.2, tab: 0.15, lane: 0.2, miss: 0.2, hit: 0.4, land: 0.5, jump: 0.5, duck: 0.3, hitBig: 1, smash: 1, caught: 1, khan: 1, win: 0.9, fail: 0.7, roar: 0.9, fire: 0.8, phase: 0.9, shield: 0.6, event: 0.6, equip: 0.4, collect: 0.4, chestOpen: 0.6, puzzleOk: 0.4, puzzleBad: 0.3, weakpoint: 0.3, power: 0.6, flight: 0.5, revive: 0.5, reveal: 0.6, water: 0.4, magic: 0.4, capture: 0.4, whoosh: 0.5, snort: 0.4,
+export const CUE_PEAK = { coin: 0.1, coin2: 0.1, click: 0.2, tab: 0.15, lane: 0.2, miss: 0.2, hit: 0.4, land: 0.5, jump: 0.5, duck: 0.3, hitBig: 1, smash: 1, caught: 1, khan: 1, win: 0.9, fail: 0.7, roar: 0.9, fire: 0.8, phase: 0.9, shield: 0.6, event: 0.6, equip: 0.4, collect: 0.4, chestOpen: 0.6, puzzleOk: 0.4, puzzleBad: 0.3, weakpoint: 0.3, power: 0.6, flight: 0.5, revive: 0.5, reveal: 0.6, water: 0.4, magic: 0.4, capture: 0.4, whoosh: 0.5, snort: 0.4, stumble: 0.7,
   victory: 0.9, bossDown: 1, defeat: 0.5, campaignComplete: 0.9, revive: 0.5 };
 export const COIN_LEVEL = 0.4; // cue gain of the coin chime (peak ≈ −22 dBFS at the default volumes)
 
