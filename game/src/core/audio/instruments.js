@@ -226,6 +226,33 @@ export function createKit(ctx, opts = {}) {
       tom: drum((d, t, v) => thump(d, t, v, 125, 80, 0.05, 0.35, 0.6, 450, 0.2)),
       timpani: drum((d, t, v) => thump(d, t, v, 74, 66, 0.1, 2.0, 0.9, 320, 0.45, [[1.5, 0.3, 0.9], [1.98, 0.15, 0.5]])),
     },
+    // hoof (2.3): Rakhsh's canter — a soft low thud with a short low-passed noise pad sound (dom = the strong beat,
+    // tek/pel = the two light beats). Quiet by design: it is a bed under the music, not a drum solo.
+    hoof: {
+      dom: drum((d, t, v) => thump(d, t, v, 120, 68, 0.05, 0.1, 0.5, 260, 0.18)),
+      tek: drum((d, t, v) => thump(d, t, v, 150, 95, 0.03, 0.055, 0.26, 420, 0.1)),
+      pel: drum((d, t, v) => thump(d, t, v, 150, 95, 0.03, 0.055, 0.2, 420, 0.07)),
+    },
   };
-  return { voices: () => voices, W, instruments: { santur, tar, ney, strings, choir, horn, braam, bass, drone, celesta, harp }, drums, helpers: { gain, filter, osc, sine, noise, chain, finish, perc, adsr, lfo } };
+  // wind (2.3): a noise swell through a slowly moving band-pass — desert gusts (the thirst boss), cave draughts and
+  // the encounter riser (o.riser: a rising sweep). Same signature as the melodic instruments (hz ignored).
+  const wind = { play(dest, t, hz, dur, vel, o = {}) {
+    dur = Math.max(0.3, dur); const rel = o.riser ? 0.25 : dur * 0.35 + 0.2, tEnd = t + dur + rel + 0.05, nodes = [], amp = 0.16 * vel;
+    const env = gain(0); nodes.push(env);
+    adsr(env.gain, t, o.riser ? dur * 0.9 : dur * 0.45, amp, 0.1, amp, t + dur, rel);
+    const n = noise(t, tEnd), f = filter('bandpass', o.riser ? 300 : 500, o.riser ? 1.2 : 0.8); nodes.push(n, f); chain(n, f, env, dest);
+    if (o.riser) sweepSteps(f.frequency, t, 300, 3200, dur, 10);
+    else { const [l, lg] = lfo(0.18, 180, t, tEnd, 0.8); nodes.push(l, lg); lg.connect(f.frequency); }
+    finish(n, nodes); return tEnd;
+  } };
+  // chime (2.3): the coin — two sine partials (the fundamental and a slightly inharmonic fourth partial that dies
+  // three times faster), 2 ms attack, exponential decay over `ring` (≈ 130 ms). Santur/celesta-like, never harsh.
+  const chime = { play(dest, t, hz, dur, vel, o = {}) {
+    hz = clamp(hz, 400, 2600); const ring = clamp(o.ring ?? 0.13, 0.06, 0.2), tEnd = t + ring + 0.03, nodes = [], amp = 0.3 * vel;
+    const env = gain(0); nodes.push(env); env.connect(dest); perc(env.gain, t, 0.002, amp, t + ring);
+    const o1 = sine(hz, t, tEnd); nodes.push(o1); o1.connect(env);
+    const o2 = sine(hz * 3.98, t, t + ring * 0.45 + 0.02), g2 = gain(0.16); nodes.push(o2, g2); o2.connect(g2); g2.connect(env);
+    finish(o1, nodes); return t + ring;
+  } };
+  return { voices: () => voices, W, instruments: { santur, tar, ney, strings, choir, horn, braam, bass, drone, celesta, harp, wind, chime }, drums, helpers: { gain, filter, osc, sine, noise, chain, finish, perc, adsr, lfo } };
 }
