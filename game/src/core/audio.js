@@ -281,9 +281,11 @@ export class AudioEngine {
     if (!this.ctx || !this.playing) return;
     if (this.tension) return;
     const L = this.layers.find((l) => !l.fading) || this.layers[this.layers.length - 1]; if (!L) return;
+    // the engine-level suite can be null right after a seed/scene change that did not swap the layers yet: use the live layer's suite
+    const suite = this.suite || L.seq.suite; if (!suite) return;
     const c = this.ctx, now = this._real(), g = c.createGain(); g.gain.setValueAtTime(0, now); g.connect(this.music);
     const s = c.createGain(); s.gain.value = BUS_SEND.tension; g.connect(s); s.connect(this.revMusicIn);
-    const seq = new TensionLayer(L.plan, this.suite, this.rng.fork('tension'), { t0: now + 0.05, barDur: L.seq.barDur });
+    const seq = new TensionLayer(L.plan, suite, this.rng.fork('tension'), { t0: now + 0.05, barDur: L.seq.barDur });
     this._ramp(g.gain, 0, 1, now, FADE.tension);
     this.tension = { seq, gain: g, send: s, fading: false, fadeEnd: 0, tIn: now, fadeIn: FADE.tension, level: 1, disposed: false };
     this._scheduleUntil(now + LOOKAHEAD);

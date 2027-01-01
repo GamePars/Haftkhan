@@ -38,7 +38,7 @@ export const ZONES = [
   },
   {
     id: 'witch', name: 'چشمهٔ جادو', title: 'خان چهارم — چشمهٔ جادو',
-    lore: 'زن جادو چهره‌اش را آراست؛ رستم با نامِ یزدان جادو شکست و چهرهٔ راستینش را دید.', boss: 'زنِ جادو',
+    lore: 'زن جادو خود را آراسته و زیبا نشان داد؛ رستم با نامِ یزدان جادو را شکست و او را از پای درآورد.', boss: 'زنِ جادو',
     // violet/pink twilight garden: lavender key, aurora, glowing spores
     skyTop: '#3a1f7a', skyHor: '#e890b0', skyBot: '#5a3a6a', fog: '#8a6bb5', fogNear: 45, fogFar: 280, haze: 0.5,
     sun: '#f3c8ff', sunPos: [-0.5, 0.35, -0.78], light: '#e6c8ff', lightI: 0.82, hemiSky: '#a890e0', hemiGround: '#3f4a6a', hemiI: 0.52,

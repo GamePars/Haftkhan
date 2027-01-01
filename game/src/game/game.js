@@ -107,7 +107,7 @@ export class Game {
     this.bindInput();
     this.bindBackButton();
     addEventListener('resize', () => this.onResize());
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'running') this.pause(); if (document.hidden && this.state === 'blessingSelect') this.store.save(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && ['running', 'victory'].includes(this.state)) this.pause(); if (document.hidden && this.state === 'blessingSelect') this.store.save(); });
     addEventListener('pagehide', () => { if (this.state === 'over' && !this.run.finalized) this.finalizeRun(); this.store.save(); });
     this.platform.event('app_open', { version: APP_VERSION, save: SAVE_VERSION, mode: this.platform.rewardedMode });
     // warm up shader compilation to avoid a first-frame hitch
@@ -255,8 +255,9 @@ export class Game {
     return true;
   }
 
-  pause() { if (this.state !== 'running') return; this.state = 'paused'; Notify.setPaused(true); Notify.clearPrompt(); UI.showPause(); UI.showScreen('pause'); this.audio.suspend(); this.platform.event('run_pause', { dist: Math.floor(this.dist) }); }
-  resume() { if (this.state !== 'paused') return; this.state = 'running'; Notify.setPaused(false); UI.showScreen('none'); this.audio.resume(); this.platform.event('run_resume', { dist: Math.floor(this.dist) }); }
+  /** Pause is allowed during the ride and during a trial's finisher cinematic (state 'victory'); resume returns to that same state. */
+  pause() { if (!['running', 'victory'].includes(this.state)) return; this._pausedFrom = this.state; this.state = 'paused'; Notify.setPaused(true); Notify.clearPrompt(); UI.showPause(); UI.showScreen('pause'); this.audio.suspend(); this.platform.event('run_pause', { dist: Math.floor(this.dist) }); }
+  resume() { if (this.state !== 'paused') return; this.state = this._pausedFrom === 'victory' ? 'victory' : 'running'; this._pausedFrom = ''; Notify.setPaused(false); UI.showScreen('none'); this.audio.resume(); this.platform.event('run_resume', { dist: Math.floor(this.dist) }); }
   toMenu() {
     if (['running', 'paused', 'dying', 'reviving'].includes(this.state)) { this.deathCause = 'quit'; this.finalizeRun(); }
     else if (this.state === 'over') this.finalizeRun();
@@ -279,7 +280,7 @@ export class Game {
         case 'ArrowUp': case 'KeyW': case 'Space': this.jump(); break;
         case 'ArrowDown': case 'KeyS': this.duck(); break;
         case 'KeyF': this.tap(); break;
-        case 'KeyP': case 'Escape': if (this.state === 'running') this.pause(); else if (this.state === 'paused') this.resume(); break;
+        case 'KeyP': case 'Escape': if (this.state === 'running' || this.state === 'victory') this.pause(); else if (this.state === 'paused') this.resume(); break;
         case 'Enter': if (this.state === 'menu' || this.state === 'over') this.startRun(); break;
       }
     });
