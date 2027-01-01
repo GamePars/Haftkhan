@@ -180,10 +180,11 @@ the pass-through banner gates).
 | `t_hud.js` | 26 | 26 |
 | `t_e2e.js` | 58 | 58 — traffic: 6 / 6 khans survive 60 s, 0 deaths, 0 impossible rows |
 | `t_traffic4.js` | 7 / 7 zones | 7 / 7 zones, `impossible: []` |
-| `t_feel.js` (new) | — | 20 / 20 |
-| `t_bosses.js` (new) | — | 65 / 65 portrait (landscape in the report) |
-| `t_events.js` (new) | — | 18 / 18 portrait |
+| `t_feel.js` (new) | — | 20 / 20 portrait and landscape |
+| `t_bosses.js` (new) | — | 65 / 65 portrait **and** landscape (51 screenshots each) |
+| `t_events.js` (new) | — | 18 / 18 portrait and landscape |
 | `t_budget.js` (medium) | ≤ ~120 calls / ≤ ~250k tris | 49–67 draw calls, 114k–192k tris per khan; dragon trial 52 / 146k; menu 29 / 134k |
+| `t_soak.js` / `verify_scroll.py` | clean | 0 errors over 14 400 frames, pools bounded (31 slots, 244 coins, 7 toasts); all surfaces scroll toward the camera |
 
 **Pacing** (seconds, bot, `hk.step`; ride = khan start → trial, trial = trial → won):
 
