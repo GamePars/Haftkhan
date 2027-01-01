@@ -351,7 +351,7 @@ export const UI = {
       this.showScreen('over');
       return;
     }
-    el['btn-again'].classList.remove('hidden');
+    el['btn-again'].classList.remove('hidden'); el['btn-again'].innerHTML = icon('refresh') + 'دوباره';
     el['over-revive'].classList.toggle('hidden', !s.canRevive);
     reveal(['over-score-box', 'over-stats', 'over-detail'], true);
     const score = s.score ?? g.score(), best = s.best ?? g.store.data.records.best;

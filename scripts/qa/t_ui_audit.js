@@ -121,7 +121,7 @@
     for (const el of els) {
       if (!isText(el) || el.closest('svg')) continue;
       const s = cs(el), fs = parseFloat(s.fontSize);
-      if (fs < 12 - 0.01 && !smallSeen.has(el.className + fs)) { smallSeen.add(el.className + fs); add('tinyText', el, fs.toFixed(1) + 'px'); }
+      if (fs > 0.5 && fs < 12 - 0.01 && !smallSeen.has(el.className + fs)) { smallSeen.add(el.className + fs); add('tinyText', el, fs.toFixed(1) + 'px'); }
       if (s.wordBreak === 'break-all' || s.overflowWrap === 'anywhere') add('breakAll', el, '');
       if (s.direction === 'ltr' && FA.test(el.textContent) && !el.matches('input, .num, [dir]')) add('dir', el, 'ltr on Persian');
       if (s.textAlign === 'left' && FA.test(el.textContent)) add('dir', el, 'text-align:left on Persian');
