@@ -42,6 +42,27 @@
       A.setMusicStyle('calm'); await wait(100); check('audio: music style switch crossfades', A.style === 'calm' && A.settings.musicStyle === 'calm', { style: A.style, settings: A.settings.musicStyle }); A.setMusicStyle('random');
       A.stopMusic(); await wait(100); check('audio: stopMusic winds down', A.playing === false);
       A.setScene('menu'); A.startMusic(); await wait(100); check('audio: music restarts cleanly', A.playing === true && A.layers.length >= 1);
+      // ---- 2.3: four buses, object-form volumes, new contexts, duck-then-suspend pause, ambience, boss phases
+      check('audio 2.3: BUSES lists the four buses', Array.isArray(A.BUSES) && A.BUSES.join(',') === 'music,sfx,ambient,ui', A.BUSES);
+      check('audio 2.3: ambient/ui volumes come from settings (defaults 0.6 / 0.8)', A.ambientVol === 0.6 && A.uiVol === 0.8, [A.ambientVol, A.uiVol]);
+      const mv = A.musicVol; A.setVolumes({ ambient: 0.2, ui: 0.3 }); check('audio 2.3: setVolumes object form keeps music and writes settings', A.musicVol === mv && A.ambientVol === 0.2 && A.uiVol === 0.3 && G.store.data.settings.ambient === 0.2 && G.store.data.settings.ui === 0.3, [A.musicVol, A.ambientVol, G.store.data.settings.ambient]);
+      await wait(120); const g = (n) => A[n] && A[n].gain; check('audio 2.3: four independent bus gains exist', !!(g('music') && g('sfx') && g('ambient') && g('uiBus')), Object.keys(A).filter((k) => ['music', 'sfx', 'ambient', 'uiBus'].includes(k)));
+      A.setVolumes({ music: 0.6, sfx: 0.9, ambient: 0.6, ui: 0.8 });
+      const err2 = R.errors.length; A.stinger('victory'); A.stinger('defeat'); A.stinger('bossDown'); A.stinger('campaignComplete'); A.stinger('revive'); A.play('hit'); A.play('hitBig'); A.play('weakpoint'); A.play('miss'); A.play('collect'); A.play('chestOpen'); A.play('equip'); A.play('shield'); A.ui('tab'); A.setBossKind('dragon'); A.setBossPhase(1, 3); A.setEncounterNear(true); A.setEncounterNear(false);
+      await wait(200); check('audio 2.3: stingers, new cues, boss kind/phase and the encounter ramp play without errors', R.errors.length === err2, R.errors.slice(err2));
+      A.setBossKind(3); check('audio 2.3: setBossKind accepts a khan index', A.bossKind === 'witch', A.bossKind); A.setBossKind('lion');
+      A.setScene('codex'); await wait(100); check('audio 2.3: codex scene (no drums)', A.scene === 'codex' && A.playing && A.layers.some((L) => L.plan.mood.id === 'codex' && L.plan.drums.length === 0), A.layers.map((L) => L.plan.mood.id));
+      A.setScene('end'); await wait(100); check('audio 2.3: end scene', A.scene === 'end' && A.layers.some((L) => L.plan.mood.id === 'end'));
+      A.setScene('menu'); await wait(100); check('audio 2.3: unknown scene names are ignored', (A.setScene('bogus'), A.scene === 'menu'));
+      A.setAmbience(2); await wait(100); check('audio 2.3: ambience bed starts on its bus', A.ambZone === 2 && A.amb.length === 1 && A.amb[0].beds.length >= 1, A.amb.map((x) => [x.zone, x.beds.length]));
+      A.setAmbience(null); await wait(2600); check('audio 2.3: ambience fades out and is disposed', A.ambZone === null && A.amb.length === 0, A.amb.length);
+      A.ambExplicit = false; // back to the automatic follow-the-khan mode (an explicit setAmbience hands control to the caller)
+      G.startRun('campaign', 0); await wait(100); if (G.blessingOffer && G.blessingOffer.length) G.selectBlessing(G.blessingOffer[0]); await wait(200);
+      check('audio 2.3: the run scene follows the khan ambience automatically', A.scene === 'run' && A.ambZone === 0 && A.amb.length >= 1, [A.scene, A.ambZone]);
+      G.pause(); await wait(400); R.pausedState2 = A.ctx.state; check('audio 2.3: pause ducks then suspends the context', A._userPaused === true && A.ctx.state === 'suspended', A.ctx.state);
+      const t1 = A.now(); await wait(300); check('audio 2.3: musical time is frozen while paused', A.now() - t1 < 0.01, A.now() - t1);
+      G.resume(); await wait(250); check('audio 2.3: resume un-ducks and resumes without restarting the layer', A._userPaused === false && A.ctx.state === 'running' && A.layers.length >= 1 && A.playing, [A.ctx.state, A.layers.length]);
+      const notesBefore = A.stats.notes; await wait(300); check('audio 2.3: the scheduler continues after resume', A.stats.notes > notesBefore, [notesBefore, A.stats.notes]);
       R.pass = R.checks.filter((c) => c.ok).length; R.fail = R.checks.length - R.pass; R.info = { notes: A.stats.notes, layers: A.layers.length };
       return JSON.stringify(R);
     } catch (e) { R.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack.split('\n').slice(0, 4).join(' | ') : String(e))); R.pass = R.checks.filter((c) => c.ok).length; R.fail = R.checks.length - R.pass; return JSON.stringify(R); }

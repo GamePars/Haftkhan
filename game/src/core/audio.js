@@ -285,7 +285,7 @@ export class AudioEngine {
     const s = c.createGain(); s.gain.value = BUS_SEND.tension; g.connect(s); s.connect(this.revMusicIn);
     const seq = new TensionLayer(L.plan, this.suite, this.rng.fork('tension'), { t0: now + 0.05, barDur: L.seq.barDur });
     this._ramp(g.gain, 0, 1, now, FADE.tension);
-    this.tension = { seq, gain: g, send: s, fading: false, fadeEnd: 0, disposed: false };
+    this.tension = { seq, gain: g, send: s, fading: false, fadeEnd: 0, tIn: now, fadeIn: FADE.tension, level: 1, disposed: false };
     this._scheduleUntil(now + LOOKAHEAD);
   }
   _stopTension() {
