@@ -47,7 +47,7 @@
     const r0 = G.toast('منتظرِ کارت'); check('messaging: plain text waits while the banner is up', r0 === 'queued' && !document.getElementById('nb-msg').classList.contains('on'), r0);
     Notify.danger('خطرِ ناگهانی'); step(0.05);
     check('messaging: a danger interrupts the banner and shows at once', !document.getElementById('nb-banner').classList.contains('on') && document.querySelector('#nb-msg .nb-text').textContent === 'خطرِ ناگهانی');
-    G.khan = 2; G.encounterDone = false; G.zoneDist = 400 - 150 + 1; step(0.1);
+    G.khan = 2; G.encounterDone = false; G.zoneDist = G.trialAt(2) + 1; step(0.1);
     R.info.trial = { boss: G.boss && G.boss.id, delay: G.bossBarDelay, hidden: document.getElementById('trial').classList.contains('hidden'), state: G.state, khan: G.khan };
     check('messaging: trial strip waits for the trial title card', !!G.boss && document.getElementById('trial').classList.contains('hidden'), R.info.trial);
     step(3.5); // coach slow-motion stretches game time: 2.4 s of trial + the first-encounter coach

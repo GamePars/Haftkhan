@@ -15,7 +15,7 @@ export const DEFAULT_SAVE = () => ({
   daily: { streak: 0, lastClaim: '', claimed: false },
   settings: {
     quality: 'auto', shake: true, reducedMotion: false, music: 0.6, sfx: 0.9, lang: 'fa', dynFov: false, tutorial: true, haptics: true,
-    tapJump: true, swipeSens: 'normal', digits: 'fa', textScale: 1, lowFlash: false, musicStyle: 'random',
+    tapJump: true, swipeSens: 'normal', digits: 'fa', textScale: 1, lowFlash: false, musicStyle: 'random', ambient: 0.6, ui: 0.8, // 2.3 audio buses
   },
   skins: { owned: ['classic'], active: 'classic' },
   rakhsh: { bond: 0, xp: 0, activeSkill: 'warning' },

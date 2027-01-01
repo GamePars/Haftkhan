@@ -27,7 +27,7 @@ export const ZONES = [
   },
   {
     id: 'dragon', name: 'شبِ اژدها', title: 'خان سوم — شبِ اژدها',
-    lore: 'رخش رستم را بیدار کرد و شانهٔ اژدها را درید؛ رستم او را هلاک کرد.', boss: 'اژدها',
+    lore: 'رخش رستم را بیدار کرد و شانهٔ اژدها را درید؛ رستم او را از پای درآورد.', boss: 'اژدها',
     // teal dusk → dark indigo: moonlight, marsh mist, teal water glow
     skyTop: '#1b2a66', skyHor: '#4fb0b8', skyBot: '#9fb9b8', fog: '#6f9fae', fogNear: 30, fogFar: 200, haze: 0.6,
     sun: '#dfe8ff', sunPos: [0.3, 0.5, -0.8], light: '#b8cce8', lightI: 0.8, hemiSky: '#4f7fa8', hemiGround: '#2f5a4a', hemiI: 0.55,
@@ -38,7 +38,7 @@ export const ZONES = [
   },
   {
     id: 'witch', name: 'چشمهٔ جادو', title: 'خان چهارم — چشمهٔ جادو',
-    lore: 'جادوگر خود را زنی جوان نشان داد؛ رستم با نامِ یزدان جادو شکست و او را با خنجر دو نیم کرد.', boss: 'زنِ جادو',
+    lore: 'زن جادو خود را آراسته و زیبا نشان داد؛ رستم با نامِ یزدان جادو را شکست و او را از پای درآورد.', boss: 'زنِ جادو',
     // violet/pink twilight garden: lavender key, aurora, glowing spores
     skyTop: '#3a1f7a', skyHor: '#e890b0', skyBot: '#5a3a6a', fog: '#8a6bb5', fogNear: 45, fogFar: 280, haze: 0.5,
     sun: '#f3c8ff', sunPos: [-0.5, 0.35, -0.78], light: '#e6c8ff', lightI: 0.82, hemiSky: '#a890e0', hemiGround: '#3f4a6a', hemiI: 0.52,
@@ -60,7 +60,7 @@ export const ZONES = [
   },
   {
     id: 'arjang', name: 'سپاهِ ارژنگ', title: 'خان ششم — سپاهِ ارژنگ',
-    lore: 'رستم سپیده‌دم چون رعدی بر سپاه تاخت و ارژنگ دیو را هلاک کرد؛ دیوان گریختند.', boss: 'ارژنگ دیو',
+    lore: 'رستم سپیده‌دم چون رعدی بر سپاه تاخت و ارژنگ دیو را از پای درآورد؛ دیوان گریختند.', boss: 'ارژنگ دیو',
     // scorched night camp: ember-lit, stars, torches
     skyTop: '#140f3a', skyHor: '#8a2f4a', skyBot: '#2a1830', fog: '#5a2838', fogNear: 30, fogFar: 220, haze: 0.5,
     sun: '#ffb070', sunPos: [0.5, 0.3, -0.8], light: '#ff9a5a', lightI: 0.72, hemiSky: '#6a4a9a', hemiGround: '#4a2a30', hemiI: 0.52,
@@ -71,7 +71,7 @@ export const ZONES = [
   },
   {
     id: 'div', name: 'غارِ دیو سپید', title: 'خان هفتم — غارِ دیو سپید',
-    lore: 'رستم پای دیو را از ران جدا کرد؛ چشمِ کی‌کاووس با سه قطره از خونِ دیو روشن شد.', boss: 'دیو سپید',
+    lore: 'رستم ران و پای دیو را از تن جدا کرد؛ چشمِ کی‌کاووس با سه قطره از خونِ دیو روشن شد.', boss: 'دیو سپید',
     // icy blue-white: cold bright key, blue shadows, snow, crystals
     skyTop: '#5a6f9a', skyHor: '#e6ecf5', skyBot: '#9aa8bd', fog: '#d6e0ec', fogNear: 40, fogFar: 260, haze: 0.7,
     sun: '#ffffff', sunPos: [0.2, 0.5, -0.85], light: '#eaf2ff', lightI: 0.92, hemiSky: '#d8e6ff', hemiGround: '#a8b8cc', hemiI: 0.5,

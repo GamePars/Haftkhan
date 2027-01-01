@@ -7,7 +7,7 @@ import { LANES } from '../game/spawner.js';
 import './notify.css';
 import './fonts.css';
 
-const DANGER = { lion: '#ff9a3c', fire: '#ff4a2a', dragon: '#ff6a2a', boulder: '#c9b0e8', lasso: '#e0b05a', wall: '#d8c8a8', army: '#ff3c5c', default: '#ff6a3a' };
+const DANGER = { lion: '#ff9a3c', fire: '#ff4a2a', dragon: '#ff6a2a', boulder: '#c9b0e8', lasso: '#e0b05a', wall: '#d8c8a8', army: '#ff3c5c', mirage: '#e0a0ff', veil: '#c77dff', spear: '#ff6a5a', ember: '#ff8a2a', ice: '#bfe6f7', rock: '#c9b0e8', default: '#ff6a3a' };
 const SAFE = '#7be0c8';
 const GEO = { thumb: '<svg viewBox="0 0 24 24"><rect x="5" y="4" width="4.6" height="16" rx="1.4"/><rect x="14.4" y="4" width="4.6" height="16" rx="1.4"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>' };
@@ -72,7 +72,7 @@ export const Notify = {
     this.paused = false;
   },
 
-  reset() { if (!this.q) return; Q.clearQueue(this.q); this.hideBanner(); this.coachT = 0; this['_nb-coach'].classList.remove('on'); this.clearPrompt(); for (let i = 0; i < 3; i++) { this.markerOn[i] = false; this.markers[i].visible = false; } this['_nb-msg'].classList.remove('on'); },
+  reset() { if (!this.q) return; Q.clearQueue(this.q); this.hideBanner(); this.coachT = 0; this['_nb-coach'].classList.remove('on'); this['_nb-prompt'].classList.remove('miss'); this.clearPrompt(); for (let i = 0; i < 3; i++) { this.markerOn[i] = false; this.markers[i].visible = false; } this['_nb-msg'].classList.remove('on'); },
 
   setPaused(p) { this.paused = p; this.root.classList.toggle('paused', p); },
 
@@ -162,7 +162,13 @@ export const Notify = {
     this.promptOn = true; this.promptT = secs; this.promptTotal = secs; this.setRing(1);
   },
   promptTime(left) { if (!this.promptOn) return; this.promptT = Math.max(0, left); },
-  clearPrompt() { if (!this.promptOn) return; this.promptOn = false; this['_nb-prompt'].classList.remove('on'); },
+  clearPrompt() { if (!this.promptOn) return; this.promptOn = false; const p = this['_nb-prompt']; p.classList.remove('on'); p.classList.remove('miss'); },
+  /** the window expired unused: the ring closes, turns red and fades — a visible miss (feel.js) */
+  promptMiss() {
+    if (!this.promptOn) return; this.promptOn = false;
+    const p = this['_nb-prompt']; this.setRing(0); p.classList.add('miss');
+    clearTimeout(this._missTimer); this._missTimer = setTimeout(() => { p.classList.remove('miss'); }, 480);
+  },
   setRing(f) {
     const c = this['_nb-prompt'].querySelector('.pg'); const L = 2 * Math.PI * 44;
     c.style.strokeDasharray = L.toFixed(1); c.style.strokeDashoffset = (L * (1 - clamp(f, 0, 1))).toFixed(1);

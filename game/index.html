@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0f1536">
+<meta name="theme-color" content="#0b0f26">
 <title>هفت‌خان | رستم و رخش در راه مازندران</title>
 <link rel="stylesheet" href="./src/ui/style.css">
 </head>
@@ -16,21 +16,8 @@
 
   <!-- ======================= §4.1 BOOT SPLASH (hidden by UI.bootDone) ======================= -->
   <div id="boot-splash" class="ui splash" aria-hidden="true">
-    <svg class="splash-mark" viewBox="0 0 120 120" aria-hidden="true">
-      <defs>
-        <linearGradient id="lg-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1c2"/><stop offset=".55" stop-color="#e8b84a"/><stop offset="1" stop-color="#a9781a"/></linearGradient>
-        <radialGradient id="lg-night" cx=".5" cy=".35" r=".8"><stop offset="0" stop-color="#2a4191"/><stop offset="1" stop-color="#131a3a"/></radialGradient>
-      </defs>
-      <g fill="none" stroke="url(#lg-gold)" stroke-width="3" stroke-linejoin="round">
-        <rect x="20" y="20" width="80" height="80" rx="8"/>
-        <rect x="20" y="20" width="80" height="80" rx="8" transform="rotate(45 60 60)"/>
-      </g>
-      <circle cx="60" cy="60" r="34" fill="url(#lg-night)" stroke="url(#lg-gold)" stroke-width="3"/>
-      <g transform="translate(36 36) scale(2)" fill="none" stroke="url(#lg-gold)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M13.2 3.2l2 4.2c3.3 1.2 5 2.8 4.8 4.2-.1 1-1.2 1.5-2.4 1.3l-2.2-.6c-1.2.6-2.4 1.3-3.2 2.5-.8 1.4-1.2 3.8-1.2 6.2H6c0-5.5 1.8-9.8 4.8-12.8l.4-2z"/><circle cx="15.4" cy="9.4" r=".9" fill="url(#lg-gold)" stroke="none"/>
-      </g>
-      <g fill="#ffd873"><path d="M60 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><path d="M60 100l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" opacity=".7"/></g>
-    </svg>
+    <div class="splash-frame"></div>
+    <img class="splash-mark" src="./assets/brand/appicon-512.png" alt="" width="132" height="132" draggable="false">
     <div class="splash-title gold-text">هفت‌خان</div>
     <div class="splash-tag">رستم و رخش در راه مازندران</div>
     <div class="splash-bar"><i></i></div>
@@ -39,28 +26,29 @@
   <!-- ======================= §4.2 HOME ======================= -->
   <div id="screen-menu" class="screen ui home">
     <header class="home-top">
-      <button id="btn-profile" class="profile" type="button" aria-label="نمایهٔ بازیکن">
+      <button id="btn-profile" class="profile" type="button" aria-label="کارنامهٔ بازیکن">
         <span class="avatar" data-icon="helmet" data-icon-wrap></span>
         <span class="profile-text"><b id="account-label">مهمان</b><span id="profile-sub">خان اول</span></span>
       </button>
+      <div class="brand" aria-hidden="true"><img src="./assets/brand/appicon-96.png" alt="" width="32" height="32" draggable="false"><span>هفت‌خان</span></div>
       <div class="home-wallet">
-        <button class="pill" type="button" data-open="shop" aria-label="سکه‌ها — فروشگاه"><span data-icon="coin"></span><b id="menu-coins">۰</b><i class="plus" data-icon="plus" data-icon-wrap></i></button>
-        <button class="pill" type="button" data-open="shop" aria-label="گوهرها — فروشگاه"><span data-icon="gem"></span><b id="menu-gems">۰</b><i class="plus" data-icon="plus" data-icon-wrap></i></button>
+        <span class="pill static" aria-label="سکه‌ها"><span data-icon="coin"></span><b id="menu-coins">۰</b></span>
+        <span class="pill static" aria-label="گوهرها"><span data-icon="gem"></span><b id="menu-gems">۰</b></span>
         <button class="icon-btn ghost" type="button" data-open="settings" aria-label="تنظیمات" data-icon="gear"></button>
       </div>
     </header>
     <div class="home-showcase">
       <div class="skin-carousel carousel" id="skin-carousel"></div>
     </div>
-    <footer class="home-bottom stagger">
-      <button class="campaign-strip" type="button" data-open="map" aria-label="نقشهٔ خان‌ها">
-        <span class="cs-text"><span class="caption">سفر هفت‌خان</span><b id="menu-campaign">—</b></span>
+    <footer class="home-bottom">
+      <div class="journey">
         <span class="pips" id="menu-pips"></span>
-      </button>
-      <button id="btn-start" class="btn primary xl block" type="button"><span data-icon="play"></span><span class="cta-main" id="cta-main">آغاز سفر</span><span class="cta-sub" id="cta-sub"></span></button>
-      <div class="home-secondary">
+        <b id="menu-campaign">—</b>
+        <span class="j-progress num" id="menu-campaign-progress"></span>
+      </div>
+      <div class="cta-row">
         <button class="btn secondary" type="button" data-open="upgrades"><span data-icon="scroll"></span>رستم‌نامه<i class="badge off" id="badge-upgrades"></i></button>
-        <button class="btn secondary" type="button" data-open="map"><span data-icon="map"></span>نقشهٔ خان‌ها</button>
+        <button id="btn-start" class="btn primary xl block" type="button"><span data-icon="play"></span><span class="cta-main" id="cta-main">آغاز سفر</span><span class="cta-sub" id="cta-sub"></span></button>
       </div>
       <nav class="tabbar" aria-label="بخش‌های بازی">
         <button class="tab" type="button" data-open="map"><span data-icon="map"></span><span>نقشه</span></button>
@@ -84,7 +72,7 @@
       <div class="stat-grid cols-3">
         <div class="stat"><span class="ic-slot" data-icon="star"></span><span>بهترین امتیاز</span><b id="menu-best">۰</b></div>
         <div class="stat"><span class="ic-slot" data-icon="crown"></span><span>بهترین خان</span><b id="menu-khan">—</b></div>
-        <div class="stat"><span class="ic-slot" data-icon="trophy"></span><span>پیروزی</span><b id="menu-wins">۰</b></div>
+        <div class="stat"><span class="ic-slot" data-icon="trophy"></span><span>پیروزی‌ها</span><b id="menu-wins">۰</b></div>
       </div>
       <div class="ps-rows">
         <button id="btn-rakhsh" class="row-link" type="button"><span data-icon="horse"></span><b>پیوند رستم و رخش</b><span class="tag teal num" id="menu-rakhsh-bond">۰ / ۵</span><span data-icon="chevron-left" class="ic chev"></span></button>
@@ -152,21 +140,28 @@
     </div>
   </div>
 
-  <!-- ======================= §4.7 RESULTS ======================= -->
+  <!-- ======================= §4.7 RESULTS + §4.7b END OF THE ADVENTURE ======================= -->
   <div id="screen-over" class="screen ui over-page hidden" role="dialog" aria-labelledby="over-title">
     <div class="over-scroll" id="over-scroll">
+      <div class="finale-stage hidden" id="finale-stage"><img class="finale-mark" src="./assets/brand/appicon-192.png" alt="" width="96" height="96" draggable="false"><div class="finale-kicker">پایان سفر</div></div>
+      <div class="finale-trail hidden" id="finale-trail" aria-hidden="true"></div>
       <div class="over-head">
         <div class="over-ornament" id="over-ornament"></div>
         <h1 class="display" id="over-title"></h1>
         <div class="over-sub" id="over-sub"></div>
         <div class="ribbon hidden" id="over-ribbon"><span data-icon="star-fill"></span>رکورد تازه!</div>
       </div>
+      <div class="verse finale-verse hidden" id="finale-verse"></div>
+      <div class="finale-beat hidden" id="finale-beat"></div>
       <div class="score-hero" id="over-score-box"><span class="num" id="over-score">۰</span><span class="caption">امتیاز این سفر</span></div>
       <div class="stat-grid" id="over-stats"></div>
+      <section class="finale-section finale-journey hidden" id="finale-journey"><h2 class="h2"><span data-icon="route"></span>کارنامهٔ هفت‌خان</h2><div class="stat-grid cols-3" id="finale-journey-stats"></div></section>
+      <section class="finale-section finale-unlocks hidden" id="finale-unlocks"><h2 class="h2"><span data-icon="shamseh"></span>آنچه گشودی</h2><div class="finale-relics" id="finale-relics"></div><div class="chips" id="finale-codex"></div></section>
       <div class="chips" id="over-detail"></div>
       <div class="tip hidden" id="over-tip"></div>
       <section class="feed-section hidden" id="over-feed-section"><h2 class="h2">در این سفر</h2><div class="feed" id="over-done"></div></section>
       <button class="next hidden" id="over-next" type="button"></button>
+      <div class="finale-path hidden" id="finale-path"></div>
       <div class="revive hidden" id="over-revive">
         <button id="btn-revive-ad" class="btn teal lg block" type="button"><span data-icon="play"></span><span id="revive-ad-label">ادامهٔ سفر با تماشای ویدیو</span></button>
         <button id="btn-revive-gems" class="btn secondary block" type="button"><span data-icon="gem"></span>ادامه با ۳ گوهر</button>

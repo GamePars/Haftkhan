@@ -14,8 +14,9 @@
   function bot() {
     if (G.state !== 'running') return;
     if (G.windowPrompt) { G.tap(); return; }
-    const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer);
-    const blocking = (l, from, to) => solid.some((s) => s.kind === 'full' && s.lane === l && (s.z + s.len / 2) > from && (s.z - s.len / 2) < to);
+    const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer && !s.ignore); // banner gates (ignore) are pass-through bonus arches
+    const softLanes = solid.filter((q) => q.soft && q.z > -70 && q.z < 3).map((q) => q.lane); // 2.3 fire whirls only stumble, but a player steers around them
+    const blocking = (l, from, to) => solid.some((s) => s.kind === 'full' && !s.soft && s.lane === l && (s.z + s.len / 2) > from && (s.z - s.len / 2) < to);
     const ttc = (o) => (-o.z - o.len / 2 - 0.75) / Math.max(1, G.speed + (o.vz || 0));
     // ---- witch trial: step out of the real lane into an adjacent illusion (both other lanes are illusions)
     if (G.boss?.zone === 3) {
@@ -26,7 +27,7 @@
     // ---- lane planner: cluster blocking obstacles into rows; choose a lane that is passable in the nearest rows
     //      (lookahead 3 rows, |Δlane| ≤ 1 between consecutive rows — the spawner's own fairness contract) and reachable in time.
     const rows = [];
-    for (const s of solid) if (s.kind === 'full' && s.z > -200 && s.z < 6) {
+    for (const s of solid) if (s.kind === 'full' && !s.soft && s.z > -200 && s.z < 6) { // a soft fire column only stumbles: preferred around (softLanes), never a wall
       let r = rows.find((q) => Math.abs(q.z - s.z) < 6);
       if (!r) { r = { z: s.z, len: s.len, blocked: [false, false, false] }; rows.push(r); }
       r.blocked[s.lane] = true; r.z = Math.max(r.z, s.z); r.len = Math.max(r.len, s.len);
@@ -49,23 +50,24 @@
       const waterLane = G.thirstActive ? (G.waters.filter((w) => w.active && !w.mirage && w.z > -56 && w.z < -2).sort((a, b) => b.z - a.z)[0]?.x ?? null) : null;
       const wl = waterLane === null ? -1 : [-2.3, 0, 2.3].indexOf(waterLane);
       const byWater = (a, b) => (wl >= 0 ? Math.abs(a - wl) - Math.abs(b - wl) : 0);
-      let cands = [0, 1, 2].filter((l) => pass0(l) && feasible(l, 1)).sort((a, b) => Math.abs(a - G.lane) - Math.abs(b - G.lane) || byWater(a, b));
+      let cands = [0, 1, 2].filter((l) => pass0(l) && feasible(l, 1)).sort((a, b) => softLanes.includes(a) - softLanes.includes(b) || Math.abs(a - G.lane) - Math.abs(b - G.lane) || byWater(a, b));
       if (!cands.length && !R0.blocked[G.lane] && reach(G.lane)) cands = [G.lane];
       if (!cands.length) cands = [0, 1, 2].filter(pass0).sort((a, b) => depth(b, 1) - depth(a, 1) || Math.abs(a - G.lane) - Math.abs(b - G.lane));
       if (cands.length) target = cands[0];
       else if (R0.blocked[G.lane] && t0 > 0 && t0 < 0.25 && G.fly <= 0 && G.y < 1 && !fairness.samples.some((x) => Math.abs(x.t - G.t) < 1)) { fairness.impossible++; if (fairness.samples.length < 5) fairness.samples.push({ trace: (fairness.trace || []).slice(-30), x: +G.x.toFixed(2), t: +G.t.toFixed(1), zone: G.khan, lane: G.lane, t0: +t0.toFixed(2), rows: live.map((r) => r.blocked.map((b) => (b ? 'X' : '.')).join('') + '@' + r.z.toFixed(0) + '/' + r.len), slots: solid.filter((s) => s.z > -60 && s.z < 8).map((s) => s.kind + '@' + s.lane + ':' + s.z.toFixed(0) + '/' + s.len) }); }
     }
+    if (target === G.lane && softLanes.includes(G.lane)) { const alt = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2 && !softLanes.includes(l) && !solid.some((q) => q.kind === 'full' && q.lane === l && q.z > -45 && q.z < 3)); if (alt.length) target = alt[0]; } // no hard row ahead: still leave the fire whirl's lane
     if (target !== G.lane) { if (target < G.lane) G.left(); else G.right(); return; }
     // ---- jump / duck for passable obstacles in the lane (time-to-contact based)
     const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
-    const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
+    const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.38 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
-    const s = mine[0];
-    if (s && s.kind === 'high' && s.z < 1 && ttc(s) < 0.7) G.duck();
+    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane)
+    if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
     // ---- thirst: steer to real water as soon as one is in reach; never step into a lane where an obstacle is about to land, never sit in a mirage's lane
     if (G.thirstActive && !mine.length) {
       const laneOf = (w) => [-2.3, 0, 2.3].indexOf(w.x);
-      const freeLane = (l) => !live.some((r) => r.blocked[l] && (r.z - r.len / 2) < 1.5 && rowTtc(r) < 1.2) && !solid.some((s) => s.lane === l && s.z > -30 && s.z < 2);
+      const freeLane = (l) => !live.some((r) => r.blocked[l] && (r.z - r.len / 2) < 1.5 && rowTtc(r) < 1.2) && !solid.some((s) => s.lane === l && !s.soft && s.z > -30 && s.z < 2);
       const step = (to) => { const nxt = to < G.lane ? G.lane - 1 : G.lane + 1; if (nxt >= 0 && nxt <= 2 && freeLane(nxt)) { if (nxt < G.lane) G.left(); else G.right(); } };
       const mir = G.waters.filter((w) => w.active && w.mirage && w.z > -34 && w.z < -3 && laneOf(w) === G.lane)[0];
       const realHere = G.waters.some((w) => w.active && !w.mirage && w.z > -34 && w.z < 2 && laneOf(w) === G.lane);
@@ -118,7 +120,7 @@
   if (want('timeout')) {
       // ===== 2. timeout loses a trial; revive restarts the trial instead of skipping it =====
       startRun('campaign', 0); G.livesLeft = 0; G.graceT = 1e9; G.freeRevives = 0;
-      G.startKhan = 2; G.khan = -1; G.zoneDist = 400 - 150 + 1; G.encounterDone = false;
+      G.startKhan = 2; G.khan = -1; G.zoneDist = G.trialAt(2) + 1; G.encounterDone = false;
       play(0.5);
       check('timeout: dragon trial starts', G.boss?.id === 'dragon', G.boss?.id);
       play(70, { idle: true, until: () => G.boss === null });
@@ -138,7 +140,7 @@
       const mechanic = {};
       for (let zone = 0; zone < 7; zone++) {
         startRun('endless', 0); G.livesLeft = 0; G.spawnDist = 1e6;
-        G.startKhan = zone; G.khan = -1; G.zoneDist = 400 - 150 + 1; G.encounterDone = false;
+        G.startKhan = zone; G.khan = -1; G.zoneDist = G.trialAt(zone) + 1; G.encounterDone = false;
         play(0.4);
         const started = G.boss?.id;
         const t0 = G.boss ? G.boss.elapsed : 0;
@@ -170,13 +172,42 @@
       for (const zone of [0, 2, 3, 4, 5, 6]) {
         startRun('endless', 0); G.livesLeft = 5;
         G.startKhan = zone; G.khan = -1; G.zoneDist = 0; G.encounterDone = true; G.dist = 2500; // cruising difficulty
-        let tt = 0, stumbles = 0, deaths = 0; const os = G.stumble.bind(G), od0 = G.die.bind(G); G.stumble = (sl, sd) => { stumbles++; os(sl, sd); }; G.die = (f) => { deaths++; trafficHits.push({ trace: (fairness.trace || []).slice(-45), zone, t: +G.t.toFixed(1), speed: +G.speed.toFixed(1), lane: G.lane, x: +G.x.toFixed(2), near: G.slots.filter((o) => o.active && !o.ghost && o.z > -8 && o.z < 8).map((o) => o.kind + '@' + o.lane + ':' + o.z.toFixed(1) + '/' + o.len + (o.bossAttack ? '(B)' : '')) }); od0(f); };
-        while ((G.state === 'running' || G.state === 'blessingSelect') && tt < 60) { if (G.state === 'blessingSelect') G.selectBlessing(G.blessingOffer[0]); G.encounterDone = true; play(1 / 60); tt += 1 / 60; }
+        // fairness diagnostics (2.3): who mutates slots near the rider, and the slot picture of the last frames before an "impossible"
+        const diagMut = []; const nearS = (x) => x && x.z > -70 && x.z < 20; const note = (what, x) => { if (nearS(x)) diagMut.push({ t: +G.t.toFixed(3), what, i: G.slots.indexOf(x), k: x.kind, l: x.lane, z: +x.z.toFixed(2), heroLane: G.lane, heroX: +G.x.toFixed(2), y: +G.y.toFixed(2) }); if (diagMut.length > 300) diagMut.shift(); };
+        const oSm = G.smash.bind(G), oCl = G.clearSlot.bind(G), oSp = G.spawnObstacle.bind(G);
+        G.smash = (x) => { note('smash', x); return oSm(x); }; G.clearSlot = (x) => { note('clearSlot', x); return oCl(x); }; G.spawnObstacle = (kind, lane, z, o) => { const x = oSp(kind, lane, z, o); if (x && z > -70) note('spawnNear', x); return x; };
+        const snapS = () => G.slots.map((x, i) => x.active ? [i, x.kind, x.lane, +x.z.toFixed(2), x.len, x.ghost ? 1 : 0, x.timed ? 1 : 0, x.hitPlayer ? 1 : 0, x.ignore ? 1 : 0, x.soft ? 1 : 0, x.event || ''] : null).filter(Boolean);
+        let tt = 0, stumbles = 0, deaths = 0; let ring = []; const imp0 = fairness.impossible; const os = G.stumble.bind(G), od0 = G.die.bind(G); G.stumble = (sl, sd) => { stumbles++; note('stumble', sl); os(sl, sd); }; G.die = (f) => { deaths++; trafficHits.push({ trace: (fairness.trace || []).slice(-45), zone, t: +G.t.toFixed(1), speed: +G.speed.toFixed(1), lane: G.lane, x: +G.x.toFixed(2), near: G.slots.filter((o) => o.active && !o.ghost && o.z > -8 && o.z < 8).map((o) => o.kind + '@' + o.lane + ':' + o.z.toFixed(1) + '/' + o.len + (o.bossAttack ? '(B)' : '')) }); od0(f); };
+        while ((G.state === 'running' || G.state === 'blessingSelect') && tt < 60) { if (G.state === 'blessingSelect') G.selectBlessing(G.blessingOffer[0]); G.encounterDone = true;
+          const S = snapS(); ring.push({ t: +G.t.toFixed(3), lane: G.lane, x: +G.x.toFixed(2), y: +G.y.toFixed(2), speed: +G.speed.toFixed(1), S }); if (ring.length > 150) ring.shift();
+          play(1 / 60); tt += 1 / 60;
+          if (fairness.impossible > imp0 && !fairness.diag) { const last = ring[ring.length - 1], prev = ring[ring.length - 2]; const key = (a) => a.slice(0, 10).join('|') + '|' + a[10]; const pm = new Map(prev.S.map((a) => [a[0], a])), lm = new Map(last.S.map((a) => [a[0], a])); const changed = [];
+            for (const a of last.S) { const b = pm.get(a[0]); if (!b || key(a) !== key(b)) changed.push({ before: b || null, after: a }); } for (const b of prev.S) if (!lm.has(b[0])) changed.push({ before: b, after: null });
+            fairness.diag = { zone, prev: { t: prev.t, lane: prev.lane, x: prev.x, y: prev.y, speed: prev.speed }, last: { t: last.t, lane: last.lane, x: last.x, y: last.y, speed: last.speed }, changed, mut: diagMut.slice(-14), ring: ring.slice(-40).map((f) => [f.t, f.lane, f.x, f.y, f.speed, f.S.filter((a) => a[3] > -30 && a[3] < 8).map((a) => a[1] + '@' + a[2] + ':' + a[3] + (a[5] ? 'g' : '') + (a[6] ? 't' : '') + (a[7] ? 'h' : '') + (a[8] ? 'i' : '') + (a[9] ? 's' : '') + (a[10] ? 'e' : ''))]) }; } }
+        G.smash = oSm; G.clearSlot = oCl; G.spawnObstacle = oSp;
         G.stumble = os; G.die = od0;
         traffic[zone] = { survived: G.state === 'running', seconds: Math.round(tt), stumbles, deaths };
         traffic[zone].ok = G.state === 'running' && deaths === 0 && stumbles <= 4;
       }
-      R.info.traffic = traffic; R.info.fairness = fairness;
+      // regression (2.3.1): a pool slot that carried a fire whirl used to keep its sideways drift (vx) and hand it to the next
+      // obstacle spawned into it — regular obstacles then glided across lanes in every later khan (rows changed under the planner)
+      { G.startRun('endless', 0); G.selectBlessing(G.blessingOffer[0]); G.graceT = 1e9; G.spawnDist = 1e6; G.startKhan = 2; G.khan = -1; G.encounterDone = true; G.dist = 2500; step(2 / 60); G.closeChoice();
+        G.env = [{ kind: 'firewhirl', at: 0, started: false }];
+        play(4, { idle: true, until: () => G.slots.some((x) => x.active && x.soft) }); // the fire column is a soft `full`
+        const whirls = G.slots.filter((x) => x.active && x.soft).length;
+        play(1.5, { idle: true });
+        G.startRun('endless', 0); G.selectBlessing(G.blessingOffer[0]); G.graceT = 1e9; G.spawnDist = 40; G.startKhan = 5; G.khan = -1; G.encounterDone = true; G.dist = 2500; step(2 / 60); G.closeChoice();
+        let drifting = 0, samples = [];
+        for (let i = 0; i < 900; i++) { G.encounterDone = true; play(1 / 60); for (const x of G.slots) if (x.active && x.vx && !x.soft) { drifting++; if (samples.length < 3) samples.push(x.kind + '@' + x.lane + ':' + x.z.toFixed(0) + ' vx' + x.vx); } }
+        G.graceT = 0; G.toMenu(); step(2 / 60);
+        check('traffic: a fire whirl never hands its drift to later obstacles (reused pool slots reset vx)', whirls >= 1 && drifting === 0, { whirls, drifting, samples }); }
+      // regression (2.3.1): a cypress shade that outlived its trial (picked up while the fight's director is still mounted but
+      // the boss is gone, as during the finisher) used to throw inside the thirst director and end the run
+      { G.startRun('endless', 0); G.selectBlessing(G.blessingOffer[0]); G.graceT = 1e9; G.spawnDist = 1e6; G.startKhan = 1; G.khan = -1; G.encounterDone = false; G.zoneDist = G.trialAt(1) + 1; step(2 / 60); G.closeChoice();
+        const mounted = !!G.director && typeof G.director.onShade === 'function'; G.boss = null; G.encounterDone = true; G.zoneDist = 0;
+        let picked = false, err = ''; try { const sh = G.spawnShade(G.lane, -6); for (let i = 0; i < 120 && !picked; i++) { play(1 / 60, { idle: true }); picked = !!sh && !sh.active; } } catch (e) { err = String((e && e.message) || e).slice(0, 120); }
+        G.graceT = 0; G.toMenu(); step(2 / 60);
+        check('traffic: a cypress shade picked up after its trial (director mounted, no boss) never crashes', mounted && picked && !err, { mounted, picked, err }); }
       check('traffic: at least 5 of 6 khans survive 60 s of regular patterns with zero lethal hits', Object.values(traffic).filter((x) => x.ok).length >= 5, traffic);
       check('traffic: the lane solver never faced an impossible row', fairness.impossible === 0, fairness);
 
@@ -212,7 +243,7 @@
       s.lowFlash = true; window.UI.applyAccessibility(); check('settings: low-flash class applied', document.body.classList.contains('low-flash')); s.lowFlash = false; window.UI.applyAccessibility();
       // codex tabs + bestiary
       window.UI.openMeta('codex');
-      check('codex: four tabs', document.querySelectorAll('#meta-body [data-tab]').length === 4);
+      check('codex: section tabs (khans/chars/beasts/treasure present)', ['khans', 'chars', 'beasts', 'treasure'].every((k) => document.querySelector('#meta-body [data-tab="' + k + '"]')));
       document.querySelector('#meta-body [data-tab="beasts"]').click();
       check('codex: bestiary shows discovered beasts', document.querySelectorAll('#meta-body .beast:not(.locked)').length >= 6, document.querySelectorAll('#meta-body .beast:not(.locked)').length);
       document.querySelector('#meta-body [data-tab="treasure"]').click();
