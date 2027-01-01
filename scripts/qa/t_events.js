@@ -40,7 +40,8 @@
     if (jd) { G.jump(); return; }
     const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane)
     if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
-    if (G.thirstActive && !mine.length && G.thirst < 95) { const w = G.waters.filter((x) => x.active && !x.mirage && x.z > -56 && x.z < -2).sort((a, b) => b.z - a.z)[0]; if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); if (wl !== G.lane) { if (wl < G.lane) G.left(); else G.right(); } } }
+    // always ride to a real drop ahead: at a fork the trial waits for it (the sheep / turquoise lane show the way)
+    if (G.thirstActive && !mine.length) { const w = G.waters.filter((x) => x.active && !x.mirage && x.z > -56 && x.z < -2).sort((a, b) => b.z - a.z)[0]; if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); if (wl !== G.lane) { if (wl < G.lane) G.left(); else G.right(); } } }
   }
   const startKhan = (k, mode = 'endless') => { G.startRun(mode, 0); G.selectBlessing(G.blessingOffer[0]); G.livesLeft = 99; G.freeRevives = 99; G.graceT = 1e9; G.startKhan = k; G.khan = -1; G.encounterDone = false; G.zoneDist = 0; step(2); };
   document.getElementById('btn-daily-close')?.click();

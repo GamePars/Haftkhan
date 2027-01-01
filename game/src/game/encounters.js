@@ -95,6 +95,8 @@ export const DIRECTORS = {
       }
       // a shade spot (سایهٔ سرو) cools Rakhsh while he rides under it
       if (ex.shadeT > 0) { ex.shadeT -= dt; g.thirst = Math.min(100, g.thirst + dt * 6); }
+      // a missed fork is offered again instead of leaving the rider to time out: once both of its drops have passed, the sheep returns
+      if (ex.mode === 'wait' && !g.waters.some((w) => w.active && w.z < 2)) { ex.mode = 'fork'; enc.next = 1.0; g.softNote('میش دوباره راهِ چشمه را نشان می‌دهد'); }
       if (enc.next > 0) return;
       if (ex.mode === 'drops') { // plain drops between the forks: real vs mirage, the sheep points at the real one
         enc.next = 0.95 + g.random() * 0.45;
