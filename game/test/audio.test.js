@@ -10,6 +10,9 @@ import { MusicLayer, padChord, sectionOf, REST_TYPES } from '../src/core/audio/s
 import { makeImpulse } from '../src/core/audio/reverb.js';
 import { AudioEngine } from '../src/core/audio.js';
 import { DEFAULT_SAVE, SAVE_VERSION } from '../src/core/storage.js';
+import { VoiceTable, CATEGORY, CoinArp, CUE_RULES, POLYPHONY } from '../src/core/audio/voices.js';
+import { AmbienceGen, AMBIENCE, MAX_EVENTS_PER_SEC } from '../src/core/audio/ambience.js';
+import fs from 'node:fs';
 
 test('seeded rng: a seed reproduces its stream, forks are independent', () => {
   const a = createRng(42), b = createRng(42), c = createRng(43);
@@ -254,6 +257,54 @@ test('fatigue (2.3): over three minutes the ride breathes — rests, drum breaks
     const eighth = 1 / (2 * L.sec16); // the canter reference: eighth pulse ≈ 2.4–3.3 Hz on the riding khans
     if (z === 0 || z === 3) assert.ok(eighth >= 2.2 && eighth <= 3.6, `zone ${z}: eighth pulse ${eighth.toFixed(2)} Hz`);
   }
+});
+
+test('ambience generator: seeded, rate-limited (≤ 3 events/s), every khan has beds and one-shots', () => {
+  for (let z = 0; z < 7; z++) {
+    const g1 = new AmbienceGen(z, createRng(3)), g2 = new AmbienceGen(z, createRng(3));
+    const run = (g) => { const out = []; let t = 0; for (let k = 0; k < 400; k++) { t += 0.25; out.push(...g.advance(t)); } return out; };
+    const e1 = run(g1), e2 = run(g2);
+    assert.deepEqual(e1.map((e) => [e.t, e.kind]), e2.map((e) => [e.t, e.kind]), `zone ${z}: reproducible`);
+    assert.ok(e1.length >= 20 && e1.length <= 120, `zone ${z}: ${e1.length} one-shots in 100 s`);
+    let maxInWindow = 0; for (const e of e1) maxInWindow = Math.max(maxInWindow, e1.filter((x) => x.t >= e.t && x.t < e.t + 1).length);
+    assert.ok(maxInWindow <= MAX_EVENTS_PER_SEC, `zone ${z}: rate limit (${maxInWindow}/s)`);
+    assert.ok(AMBIENCE[z].beds.length >= 1 && AMBIENCE[z].beds.length <= 3 && AMBIENCE[z].events.length >= 1, `zone ${z}: beds and events`);
+    for (const e of e1) assert.ok(AMBIENCE[z].events.some(([k]) => k === e.kind) && e.vel > 0 && e.vel < 1.2);
+  }
+});
+
+test('engine: graph nodes never shadow API methods (regression: a `this.ui` gain node silenced audio.ui())', () => {
+  const src = fs.readFileSync(new URL('../src/core/audio.js', import.meta.url), 'utf8');
+  for (const m of Object.getOwnPropertyNames(AudioEngine.prototype)) if (m !== 'constructor' && typeof AudioEngine.prototype[m] === 'function') assert.ok(!new RegExp(`this\\.${m}\\s*=`).test(src), `this.${m} = … in the engine would shadow the method`);
+  const e = new AudioEngine({ music: 0.4, sfx: 0.5, ambient: 0.25, ui: 0.3 });
+  assert.deepEqual(e.BUSES, ['music', 'sfx', 'ambient', 'ui']); assert.deepEqual(AudioEngine.BUSES, e.BUSES);
+  assert.equal(e.ambientVol, 0.25); assert.equal(e.uiVol, 0.3, 'ambient/ui are read from settings');
+  const d = new AudioEngine({}); assert.equal(d.ambientVol, 0.6); assert.equal(d.uiVol, 0.8, 'defaults when the keys are missing');
+  e.setVolumes({ music: 0.1 }); assert.equal(e.sfxVol, 0.5); assert.equal(e.musicVol, 0.1); assert.equal(e.settings.ambient, 0.25, 'object form keeps the other values and writes back to settings');
+  e.setVolumes(0.7, 0.2); assert.equal(e.ambientVol, 0.25); assert.equal(e.settings.music, 0.7, 'legacy form also persists');
+  for (const fn of ['setBossKind', 'setBossPhase', 'setEncounterNear', 'setAmbience', 'stinger']) assert.equal(typeof e[fn], 'function', fn);
+  assert.doesNotThrow(() => { e.setBossKind('dragon'); e.setBossPhase(2, 3); e.setEncounterNear(true); e.setEncounterNear(false); e.setAmbience(3); e.setAmbience(null); e.stinger('victory'); e.setScene('codex'); e.setScene('end'); e.play('hitBig'); e.play('nope'); e.stinger('nope'); });
+  assert.equal(e.bossKind, 'dragon'); assert.equal(e.bossPhase, 1); assert.equal(e.scene, 'end'); assert.equal(e.encounterNear, false); assert.equal(e.ambZone, null);
+  e.setScene('codex'); assert.equal(e.scene, 'codex'); e.setScene('bogus'); assert.equal(e.scene, 'codex', 'unknown scenes are ignored');
+  // voice table: priorities, gaps, stealing, coin arpeggio
+  const v = new VoiceTable(); const a1 = v.request('hit', 0), a2 = v.request('hit', 0.02), a3 = v.request('hit', 0.1);
+  assert.ok(a1.ok && !a2.ok && a2.reason === 'gap' && a3.ok, 'repeats inside the per-cue gap are dropped');
+  const c0 = v.request('coin', 1), c1 = v.request('coin', 1.03), c2 = v.request('coin', 1.09), c3 = v.request('coin', 1.2), c4 = v.request('coin', 1.4), c5 = v.request('coin', 1.6), c6 = v.request('coin', 1.8), c7 = v.request('coin', 2.0);
+  assert.deepEqual([c0.step, c1.reason, c2.reason, c3.step, c4.step, c5.step, c6.step, c7.step], [0, 'coin-merged', 'coin-limit', 1, 2, 3, 0, 1], 'merge < 70 ms, limit 8/s, 4-step arpeggio');
+  const s1 = v.request('coin', 5); assert.equal(s1.step, 0, 'the arpeggio resets after a pause');
+  const T = new VoiceTable(); const kills = [];
+  ['caught', 'roar', 'fire', 'khan', 'fail', 'event', 'win', 'smash'].forEach((n, i) => { const r = T.request(n, 100 + i * 0.01); T.arm(r.voice, () => kills.push(n)); }); // 8 long feedback voices sounding together
+  const r9 = T.request('hit', 100.2); // the category is full: the lowest-priority / quietest feedback voice is stolen
+  assert.ok(r9.ok && r9.stolen && kills.length === 1 && kills[0] === r9.stolen, `steals one (${r9 && r9.stolen}, kills ${kills})`);
+  assert.equal(T.voices.filter((x) => x.cat === 'feedback').length, POLYPHONY.feedback, 'feedback polyphony stays bounded');
+  const pick = [0, 1, 2, 3].map((i) => T.request('coin', 50 + i * 0.2)); // pickups: 4 voices at a lower priority
+  const before2 = T.stolen; T.request('land', 100.3); T.request('jump', 100.4);
+  assert.ok(T.stolen >= before2 && T.voices.filter((x) => x.cat === 'pickup').length === 4, 'stealing inside feedback never touches the pickups');
+  assert.equal(pick.filter((r) => r.ok).length, 4);
+  const U = new VoiceTable(); for (let i = 0; i < 3; i++) U.request('coin', 10 + i); const before = U.stolen; for (let i = 0; i < 8; i++) U.request('click', 20 + i * 0.1);
+  assert.equal(U.stolen, before, 'UI voices never steal pickups (higher category, own polyphony)');
+  const amb = new VoiceTable(); for (let i = 0; i < 6; i++) amb.request('drip', 30 + i * 0.4); assert.equal(amb.voices.filter((x) => x.cat === 'ambient').length, 4, 'ambient polyphony 4');
+  assert.ok(CATEGORY.ui > CATEGORY.feedback && CATEGORY.feedback > CATEGORY.pickup && CATEGORY.pickup > CATEGORY.ambient, 'priority order');
 });
 
 test('reverb impulse: unit energy, decays, stereo', () => {

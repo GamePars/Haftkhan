@@ -224,8 +224,11 @@ def print_table(rows):
         lufs = f"{r['lufs']:6.1f}" if r.get('lufs') is not None else '   n/a'
         lra = f"{r['lra']:5.1f}" if r.get('lra') is not None else '  n/a'
         fl = ' '.join(violations(r))
+        peak = f"{r['peak']:6.1f}" if r.get('peak') is not None else '   n/a'
+        tp = f"{r['true_peak']:6.1f}" if r.get('true_peak') is not None else '   n/a'
+        cent = f"{r['centroid']:5d}" if r.get('centroid') is not None else '  n/a'
         print(f"{r['name']:20} {str(i.get('maqam') or '-'):10} {str(i.get('meter') or '-'):5} {str(i.get('bpm') or '-'):>4} {str(i.get('lead') or '-'):8} {lufs} {lra} "
-              f"{r['peak']:6.1f} {r['true_peak']:6.1f} {r['centroid']:5d} {i.get('notes', 0) / r['seconds']:7.1f} {str(i.get('voicesPerSec') if i.get('voicesPerSec') is not None else '-'):>6}  {fl}")
+              f"{peak} {tp} {cent} {i.get('notes', 0) / r['seconds']:7.1f} {str(i.get('voicesPerSec') if i.get('voicesPerSec') is not None else '-'):>6}  {fl}")
 
 
 def main():
@@ -248,7 +251,9 @@ def main():
         for k, v in SCENARIOS.items():
             print(f'{k:20} [{v["group"]:8}] {v["seconds"]:3d} s  {v["desc"]}')
         return
-    names = [n for n, v in SCENARIOS.items() if not a.groups or v['group'] in a.groups.split(',')]  # --groups filters…
+    names = [n for n, v in SCENARIOS.items() if v['group'] in a.groups.split(',')] if a.groups else []  # --groups filters…
+    if not a.groups and not a.only:
+        names = list(SCENARIOS)
     if a.only:
         for n in a.only.split(','):  # …--only adds single names (the union keeps one browser session)
             if n in SCENARIOS:

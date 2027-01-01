@@ -1,5 +1,6 @@
-// Audio QA (2.2): offline renders of every scene through the real engine (OfflineAudioContext), level/gap/variety
-// checks, SFX peaks, and an online smoke of the live engine. Run via hk_harness.py against the built game:
+// Audio QA (2.2 + 2.3): offline renders of every scene through the real engine (OfflineAudioContext), level/gap/variety
+// checks, SFX peaks per bus ceiling, the coin run, the 2.3 contexts (codex, end, boss colours, ambience), the voice
+// rules and an online smoke of the live engine. Run via hk_harness.py against the built game:
 //   python3 scripts/qa/hk_harness.py --url http://127.0.0.1:8804/index.html --js-file scripts/qa/t_audio.js --wait 4000
 // (also works on scripts/qa/audio_lab.html, where window.AudioEngine is exported and WebGL never boots.)
 (() => {
@@ -32,6 +33,7 @@
 
   return (async () => {
     const AE = window.AudioEngine || (window.game && game.audio.constructor);
+    const VoiceTable = (window.game && window.game.audio ? window.game.audio.voices : new AE({}, {}).voices).constructor;
     if (!AE) { R.errors.push('AudioEngine not found'); return R; }
     const scenes = [['menu', (e) => { e.setScene('menu'); }], ...[0, 1, 2, 3, 4, 5, 6].map((z) => ['khan' + (z + 1), (e) => { e.setScene('run', { zone: z }); }])];
     scenes.push(['boss', (e) => { e.setScene('run', { zone: 4 }); e.intensity = 0.9; e.setBoss(true); }]);
@@ -96,18 +98,72 @@
     { const ctx = new OfflineAudioContext(2, Math.floor(SR * 5), SR); const e = new AE({ music: 0.6, sfx: 0.9 }, { context: ctx, seed: rand() }); e.setScene('run', { zone: 0 }); e.startMusic(); e.advance(5);
       const again = leadPitches(e.stats.log); check('same seed reproduces the session (identical lead pitches)', JSON.stringify(again) === JSON.stringify(leads.base.slice(0, again.length)) && again.length >= 10, [again.length, leads.base.length]); }
     // ---- SFX peaks: every cue audible and ≤ -3 dBFS at the default volumes
-    const names = ['coin', 'coin2', 'jump', 'land', 'duck', 'lane', 'stumble', 'caught', 'power', 'khan', 'click', 'smash', 'flight', 'win', 'roar', 'fire', 'water', 'whoosh', 'magic', 'revive', 'fail', 'snort', 'reveal', 'capture'];
+    // 2.3 ceilings at the default volumes: sfx peaks ≤ −6 dBFS (coin ≤ −14), UI ≤ −12, everything ≥ −30
+    const names = ['coin', 'coin2', 'jump', 'land', 'duck', 'lane', 'stumble', 'caught', 'power', 'khan', 'click', 'smash', 'flight', 'win', 'roar', 'fire', 'water', 'whoosh', 'magic', 'revive', 'fail', 'snort', 'reveal', 'capture',
+      'hit', 'hitBig', 'weakpoint', 'miss', 'phase', 'collect', 'puzzleOk', 'puzzleBad', 'event', 'chestOpen', 'equip', 'shield'];
     const ui = ['open', 'close', 'success', 'error', 'buy', 'tab'];
-    const peaks = {};
+    const peaks = {}, durations = {};
     for (const [name, viaUi] of [...names.map((n) => [n, false]), ...ui.map((n) => [n, true])]) {
       const ctx = new OfflineAudioContext(2, Math.floor(SR * 3), SR);
-      const e = new AE({ music: 0.6, sfx: 0.9 }, { context: ctx, seed: 7 });
+      const e = new AE({ music: 0.6, sfx: 0.9, ambient: 0.6, ui: 0.8 }, { context: ctx, seed: 7 });
       if (viaUi) e.ui(name); else e.play(name);
-      const buf = await ctx.startRendering(); const L = buf.getChannelData(0), Rr = buf.getChannelData(1); let peak = 0; for (let i = 0; i < L.length; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(Rr[i]));
-      peaks[name] = +db(peak).toFixed(1);
-      check(`sfx ${name}: -3 dBFS ≥ peak ≥ -30 dBFS`, db(peak) <= -3 && db(peak) >= -30, db(peak).toFixed(1));
+      const buf = await ctx.startRendering(); const L = buf.getChannelData(0), Rr = buf.getChannelData(1); let peak = 0, last = 0; for (let i = 0; i < L.length; i++) { const a = Math.max(Math.abs(L[i]), Math.abs(Rr[i])); if (a > peak) peak = a; if (a > 10 ** (-50 / 20)) last = i; }
+      peaks[name] = +db(peak).toFixed(1); durations[name] = +(last / SR).toFixed(2);
+      const ceiling = name.startsWith('coin') ? -14 : viaUi || name === 'click' ? -12 : -6;
+      check(`sfx ${name}: ${ceiling} dBFS ≥ peak ≥ -30 dBFS`, db(peak) <= ceiling && db(peak) >= -30, db(peak).toFixed(1));
     }
-    R.info.sfxPeaks = peaks;
+    R.info.sfxPeaks = peaks; R.info.sfxDurations = durations;
+    // the coin: short (≤ 0.2 s above −50 dBFS), a run of 12 coins in 1.2 s never exceeds one coin's level by more than
+    // 3 dB, and it sits well under the music peaks
+    check('coin: short chime (≤ 0.2 s audible)', durations.coin <= 0.2 && durations.coin >= 0.05, durations.coin);
+    { const ctx = new OfflineAudioContext(2, Math.floor(SR * 3), SR); const e = new AE({ music: 0.6, sfx: 0.9 }, { context: ctx, seed: 7 });
+      for (let i = 0; i < 12; i++) { e.play(i % 2 ? 'coin2' : 'coin'); e.advance(0.1); }
+      const buf = await ctx.startRendering(); const L = buf.getChannelData(0), Rr = buf.getChannelData(1); let peak = 0; for (let i = 0; i < L.length; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(Rr[i]));
+      R.info.coinRun = { peakDb: +db(peak).toFixed(1), played: e.stats.sfxVoices, merged: e.stats.merged, dropped: e.stats.dropped };
+      check('coin run (12 in 1.2 s): peak ≤ -14 dBFS and ≤ single coin + 3 dB', db(peak) <= -14 && db(peak) <= peaks.coin + 3, R.info.coinRun);
+      check('coin run: at most 8 coin voices per second (≤ 10 played, the rest merged/dropped)', e.stats.sfxVoices <= 10 && e.stats.merged + e.stats.dropped >= 2, R.info.coinRun); }
+    check('coin peak ≤ music peak − 8 dB (khan 1 render)', peaks.coin <= byName.khan1.peakDb - 8, [peaks.coin, byName.khan1.peakDb]);
+    // stingers (music bus, current maqam): audible, peaks ≤ −6 dBFS, true peak < −1
+    for (const n of ['victory', 'defeat', 'bossDown', 'campaignComplete', 'revive']) {
+      const ctx = new OfflineAudioContext(2, Math.floor(SR * 5), SR); const e = new AE({ music: 0.6, sfx: 0.9 }, { context: ctx, seed: 7 });
+      e.setScene('run', { zone: 0 }); e.startMusic(); e.advance(0.1); e.stinger(n); e.advance(4.5);
+      const buf = await ctx.startRendering(); const a = analyse(buf, 5);
+      check(`stinger ${n}: -6 dBFS ≥ peak ≥ -20 dBFS, true peak < -1 dBTP`, a.peakDb <= -6 && a.peakDb >= -20 && a.peakDb <= -1, a.peakDb);
+    }
+    // 2.3 contexts: codex and end scenes; every boss colour; ambience beds
+    for (const [name, setup] of [['codex', (e) => e.setScene('codex')], ['end', (e) => e.setScene('end')]]) {
+      const { a, e } = await render(AE, (eng) => { setup(eng); eng.startMusic(); eng.advance(20); }, 20);
+      check(`${name}: -22 ≤ LUFS ≤ -16, true peak < -1 dBTP`, a.lufs >= -22 && a.lufs <= -16 && a.peakDb < -1, { lufs: a.lufs, peak: a.peakDb });
+      check(`${name}: no silent gap > 0.5 s`, a.maxGap <= 0.5, a.maxGap);
+      R.info[name] = { lufs: a.lufs, peakDb: a.peakDb, notes: e.stats.notes };
+    }
+    const kinds = ['lion', 'thirst', 'dragon', 'witch', 'olad', 'arjang', 'div']; const bossTable = {};
+    for (let z = 0; z < 7; z++) {
+      const { a, e } = await render(AE, (eng) => { eng.setScene('run', { zone: z }); eng.setBossKind(kinds[z]); eng.intensity = 0.8; eng.setBoss(true); eng.advance(8); eng.setBossPhase(1, 3); eng.advance(8); }, 16);
+      const bossEv = e.stats.log.filter((x) => x.boss);
+      bossTable[kinds[z]] = { lufs: a.lufs, peakDb: a.peakDb, voices: e.kit.voices(), bossInsts: [...new Set(bossEv.map((x) => x.inst))] };
+      check(`boss ${kinds[z]}: -21 ≤ LUFS ≤ -15, true peak < -1 dBTP`, a.lufs >= -21 && a.lufs <= -15 && a.peakDb < -1, { lufs: a.lufs, peak: a.peakDb });
+      check(`boss ${kinds[z]}: the boss part plays and the phase sting fired`, bossEv.length > 20 && e.stats.sfxVoices >= 1, bossEv.length);
+    }
+    R.info.bosses = bossTable;
+    check('boss colours differ (div choir, thirst wind, witch celesta)', bossTable.div.bossInsts.includes('choir') && bossTable.thirst.bossInsts.includes('wind') && bossTable.witch.bossInsts.includes('celesta'), bossTable);
+    const ambTable = {};
+    for (let z = 0; z < 7; z++) {
+      const ctx = new OfflineAudioContext(2, Math.floor(SR * 12), SR); const e = new AE({ music: 0.6, sfx: 0.9, ambient: 0.6 }, { context: ctx, seed: 11 });
+      e.setAmbience(z); e.advance(12); const buf = await ctx.startRendering(); const a = analyse(buf, 12);
+      ambTable[z] = { rmsDb: a.rmsDb, peakDb: a.peakDb };
+      check(`ambience ${z}: bed present (-36 ≤ RMS ≤ -24 dB), peak ≤ -20 dBFS`, a.rmsDb >= -36 && a.rmsDb <= -24 && a.peakDb <= -20, ambTable[z]);
+    }
+    R.info.ambience = ambTable;
+    // voice rules (pure, no Web Audio needed): rate limit, merge, arpeggio, stealing by priority
+    check('api: BUSES exposes the four buses', Array.isArray(live.BUSES) && live.BUSES.join(',') === 'music,sfx,ambient,ui', live.BUSES);
+    for (const fn of ['setBossKind', 'setBossPhase', 'setEncounterNear', 'setAmbience', 'stinger']) check(`api: audio.${fn} is a function`, typeof live[fn] === 'function');
+    { const v = new VoiceTable(); const r1 = v.request('hit', 0), r2 = v.request('hit', 0.02), r3 = v.request('hit', 0.1);
+      check('voices: repeats inside the per-cue gap are dropped', r1.ok && !r2.ok && r2.reason === 'gap' && r3.ok, [r1.ok, r2.reason, r3.ok]);
+      const c0 = v.request('coin', 1), c1 = v.request('coin', 1.03), c2 = v.request('coin', 1.09), c3 = v.request('coin', 1.2);
+      check('voices: coins merge inside 70 ms, hard limit 8/s, arpeggio steps ascend', c0.ok && c0.step === 0 && !c1.ok && c1.reason === 'coin-merged' && !c2.ok && c2.reason === 'coin-limit' && c3.ok && c3.step === 1, [c0.step, c1.reason, c2.reason, c3.step]);
+      for (let i = 0; i < 10; i++) v.request('ui:noise' + i, 5, 1); // default category (feedback) over its polyphony → steals
+      check('voices: polyphony is bounded (feedback ≤ 8) and stealing is counted', v.voices.filter((x) => x.cat === 'feedback').length <= 8 && v.stolen >= 2, [v.voices.length, v.stolen]); }
     // pitch randomisation: two plays of the same cue differ (santur/celesta jingles)
     const sfxFirst = (seed) => { const ctx = new OfflineAudioContext(2, Math.floor(SR * 1), SR); const e = new AE({ music: 0.6, sfx: 0.9 }, { context: ctx, seed }); const inst = e.kit.instruments.tar; const orig = inst.play; let first = null; inst.play = (...a) => { if (first === null) first = a[2]; return orig.apply(inst, a); }; e.play('power'); return first; };
     const fA = sfxFirst(11), fB = sfxFirst(12), ratio = fB / fA;
@@ -115,6 +171,10 @@
     // ---- settings / API contract
     const live = window.game ? window.game.audio : new AE({ music: 0.5, sfx: 0.5 });
     for (const fn of ['ensure', 'resume', 'suspend', 'play', 'startMusic', 'stopMusic', 'setMuted', 'setVolumes', 'setZone', 'setBoss', 'setScene', 'ui', 'setMusicStyle']) check(`api: audio.${fn} is a function`, typeof live[fn] === 'function');
+    // setVolumes: legacy pair and object form (missing keys keep their value), written back to settings
+    { const V = new AE({ music: 0.5, sfx: 0.5 }, {}); V.setVolumes(0.3, 0.4); const a = [V.musicVol, V.sfxVol, V.ambientVol, V.uiVol];
+      V.setVolumes({ ambient: 0.1, ui: 0.2 }); const b = [V.musicVol, V.sfxVol, V.ambientVol, V.uiVol]; V.setVolumes({ music: 0.9 });
+      check('api: setVolumes legacy pair and object form (missing keys keep their value; ambient/ui defaults 0.6/0.8)', a.join() === '0.3,0.4,0.6,0.8' && b.join() === '0.3,0.4,0.1,0.2' && V.musicVol === 0.9 && V.settings.ambient === 0.1, [a, b]); }
     check('api: audio.MUSIC_STYLES (3 styles with Persian labels)', Array.isArray(live.MUSIC_STYLES) && live.MUSIC_STYLES.length === 3 && live.MUSIC_STYLES.every((s) => typeof s.id === 'string' && typeof s.label === 'string' && /[\u0600-\u06FF]/.test(s.label)), live.MUSIC_STYLES);
     check('api: static AudioEngine.MUSIC_STYLES', AE.MUSIC_STYLES === live.MUSIC_STYLES);
     check('api: intensity is a 0..1 property', typeof live.intensity === 'number' && live.intensity >= 0 && live.intensity <= 1, live.intensity);

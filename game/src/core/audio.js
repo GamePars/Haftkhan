@@ -27,8 +27,8 @@ const LEAD_PAN = { ney: -0.1, santur: -0.12, tar: -0.22, strings: 0, horn: 0.12,
 // Loudness trim per scene (zone −1 menu, −2 codex, −3 end) so every context sits at the same loudness, then the
 // global gain. Peaks: the DynamicsCompressor is a gentle limiter (Chromium adds ≈ +1 dB makeup at these settings); a
 // soft-clip shaper after it keeps the true peak below −1 dBTP for any input.
-export const ZONE_TRIM = { '-3': 1.7, '-2': 1.6, '-1': 2.55, 0: 1.93, 1: 1.52, 2: 2.3, 3: 2.15, 4: 1.26, 5: 1.33, 6: 1.67 };
-export const MIX = { music: 1.12, sfx: 0.7, ui: 0.9, ambient: 1.0, revMusic: 0.5, revSfx: 0.4, revAmb: 0.5, limit: { threshold: -4, knee: 6, ratio: 12, attack: 0.002, release: 0.12 }, ceiling: 0.84, duckDb: 3 };
+export const ZONE_TRIM = { '-3': 3.5, '-2': 2.6, '-1': 2.9, 0: 2.0, 1: 1.52, 2: 2.3, 3: 2.15, 4: 1.26, 5: 1.5, 6: 1.67 };
+export const MIX = { music: 1.12, sfx: 0.7, ui: 0.9, ambient: 1.0, revMusic: 0.5, revSfx: 0.4, revAmb: 0.5, limit: { threshold: -4, knee: 6, ratio: 12, attack: 0.002, release: 0.12 }, ceiling: 0.84, duckDb: 3, boss: 0.6 };
 
 export class AudioEngine {
   constructor(settings = {}, opts = {}) {
@@ -68,7 +68,7 @@ export class AudioEngine {
     this.sideDuck = c.createGain(); this.sideDuck.gain.value = 1; this.sideDuck.connect(this.pauseDuck);
     this.music = c.createGain(); this.music.gain.value = this.musicVol * MIX.music; this.music.connect(this.sideDuck);
     this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVol * MIX.sfx; this.sfx.connect(this.master);
-    this.ui = c.createGain(); this.ui.gain.value = this.uiVol * MIX.ui; this.ui.connect(this.master);
+    this.uiBus = c.createGain(); this.uiBus.gain.value = this.uiVol * MIX.ui; this.uiBus.connect(this.master); // (not `ui`: that name is the method)
     this.ambient = c.createGain(); this.ambient.gain.value = this.ambientVol * MIX.ambient; this.ambient.connect(this.master);
     this.kit = createKit(c);
     // reverb bus: a hall for the music (and stingers / tension), a room for the effects and UI, a longer outdoor tail for ambience
@@ -85,7 +85,7 @@ export class AudioEngine {
     this.convAmb = c.createConvolver(); this.convAmb.buffer = impulseBuffer(c, { seconds: 1.6, decay: 1.4, seed: 31, taps: 4 });
     this.revAmbOut = c.createGain(); this.revAmbOut.gain.value = MIX.revAmb;
     this.revAmbIn.connect(this.convAmb); this.convAmb.connect(this.revAmbOut); this.revAmbOut.connect(this.master);
-    this.sfxUnit = createSfx(this.kit, c, { sfx: { dry: this.sfx, wet: this.revSfxIn }, ui: { dry: this.ui, wet: this.revUiIn }, music: { dry: this.music, wet: this.revMusicIn } }, this.sfxRng);
+    this.sfxUnit = createSfx(this.kit, c, { sfx: { dry: this.sfx, wet: this.revSfxIn }, ui: { dry: this.uiBus, wet: this.revUiIn }, music: { dry: this.music, wet: this.revMusicIn } }, this.sfxRng);
     this.ambUnit = createAmbience(this.kit, c, { dry: this.ambient, wet: this.revAmbIn }, this.sfxRng.fork('amb'));
     if (!this.offline && typeof document !== 'undefined') {
       this._onVis = () => {
@@ -127,7 +127,7 @@ export class AudioEngine {
     const t = this._real(), on = this.muted ? 0 : 1;
     this.music.gain.setTargetAtTime(this.musicVol * MIX.music * on, t, 0.05);
     this.sfx.gain.setTargetAtTime(this.sfxVol * MIX.sfx * on, t, 0.05);
-    this.ui.gain.setTargetAtTime(this.uiVol * MIX.ui * on, t, 0.05);
+    this.uiBus.gain.setTargetAtTime(this.uiVol * MIX.ui * on, t, 0.05);
     this.ambient.gain.setTargetAtTime(this.ambientVol * MIX.ambient * on, t, 0.05);
     this.revMusicIn.gain.setTargetAtTime(this.musicVol * on, t, 0.05);
     this.revSfxIn.gain.setTargetAtTime(this.sfxVol * on, t, 0.05);
@@ -254,7 +254,7 @@ export class AudioEngine {
     }
   }
   get intensity() { return this._intensity; }
-  _bossLevel() { return this.boss ? (0.4 + 0.6 * this._intensity) * (1 + 0.2 * this.bossPhase) : 0; }
+  _bossLevel() { return this.boss ? (0.4 + 0.6 * this._intensity) * (1 + 0.2 * this.bossPhase) * MIX.boss : 0; }
   _applyBoss(sting) {
     if (!this.ctx) return;
     const now = this._real(), kind = this.bossKind || BOSS_KINDS[this.zone];

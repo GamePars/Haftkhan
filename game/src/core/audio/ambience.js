@@ -2,7 +2,7 @@
 // one-shots (birds, drips, crackles, chimes…). Pure generator (AmbienceGen, unit-tested in node) + Web Audio
 // builders (createAmbience). Beds cost 1 noise source + 2–4 nodes each (≤ 3 beds per khan); one-shots are
 // rate-limited (≤ 3 per second) so the bed never becomes a second melody.
-import { degHz } from './maqam.js';
+import { degHz, findMaqam } from './maqam.js';
 
 /** per khan: beds to start and one-shot kinds with their mean interval (s) and level */
 export const AMBIENCE = {
@@ -15,6 +15,8 @@ export const AMBIENCE = {
   6: { id: 'ice', beds: [['rumble', 0.5], ['whistle', 0.4]], events: [['drip', 3.2, 0.55], ['drip', 5.1, 0.35]] },
 };
 export const MAX_EVENTS_PER_SEC = 3;
+/** per-bed gain trims (measured with scripts/audio_render.py so every khan's bed sits near the −30 LUFS target) */
+export const BED_TRIM = { leaves: 0.13, wind: 0.55, water: 0.17, crickets: 0.16, crowd: 0.6, embers: 0.6, rumble: 1.0, whistle: 1.1, air: 0.3 };
 
 /** Seeded one-shot generator for one khan. advance(until) → [{ t, kind, vel, deg }] sorted by time. */
 export class AmbienceGen {
@@ -54,10 +56,11 @@ export class AmbienceGen {
 export function createAmbience(kit, ctx, out, rng = Math.random) {
   const H = kit.helpers, SR = ctx.sampleRate;
   let maqam = null, root = 293.66;
-  const hz = (deg) => degHz(maqam || kit.helpers.maqam0 || { cents: [0, 200, 400, 500, 700, 900, 1100] }, root, deg);
+  const hz = (deg) => degHz(maqam || findMaqam('mahur'), root, deg);
   const lfoTo = (param, rate, depth, t, tEnd, ramp = 1) => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = rate; const g = H.gain(0); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(depth, t + ramp); o.connect(g); g.connect(param); o.start(t); o.stop(tEnd); return [o, g]; };
   // ---- beds: noise → filters → (LFO breathing) → envelope. stop(t) fades out over 2 s and disconnects.
   const bed = (kind, t, level) => {
+    level *= BED_TRIM[kind] ?? 0.5;
     const nodes = [], env = H.gain(0); env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(level, t + 2.0); nodes.push(env); env.connect(out.dry);
     const tEnd = t + 3600; // replaced by stop()
     const n = H.noise(t, tEnd); nodes.push(n);

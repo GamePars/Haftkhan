@@ -70,7 +70,7 @@ export function createSfx(kit, ctx, outs, rng = Math.random) {
     jump: cue(0.1, 1.1, (c, t) => { sweep(c, t, 0.22, 500, 1500, 0.18, 1.2); tone(c, t, 160, 330, 0.2, 0.2); boom(c, t, 95, 50, 0.1, 0.25, 250, 0.4); }), // weighty: hoof push-off + spring
     land: cue(0.15, 1.2, (c, t) => { boom(c, t, 110, 45, 0.14, 0.4, 250, 0.7); sweep(c, t, 0.035, 1400, 900, 0.25, 1.5); sweep(c, t + 0.035, 0.02, 1100, 800, 0.12, 1.5); }),
     duck: cue(0.08, 1.4, (c, t) => { sweep(c, t, 0.18, 1300, 400, 0.2, 0.9); sweep(c, t, 0.1, 4500, 2500, 0.07, 0.6, 'highpass'); tone(c, t, 420, 170, 0.16, 0.12); }),
-    lane: cue(0.05, 3.1, (c, t) => { sweep(c, t, 0.08, 1800, 2600, 0.12, 1.5); drum(c, 'def', 'pel', t + 0.01, 0.6); }),
+    lane: cue(0.05, 2.2, (c, t) => { sweep(c, t, 0.08, 1800, 2600, 0.12, 1.5); drum(c, 'def', 'pel', t + 0.01, 0.6); }),
     stumble: cue(0.2, 1.16, (c, t) => { boom(c, t, 150, 50, 0.26, 0.42, 400, 0.8); sweep(c, t, 0.09, 800, 300, 0.3, 0.8); tone(c, t + 0.05, 220, 110, 0.2, 0.16, 'sawtooth'); tone(c, t + 0.07, 233, 118, 0.18, 0.12, 'sawtooth'); }),
     caught: cue(0.45, 0.53, (c, t) => { drum(c, 'davul', 'timpani', t, 1); sweep(c, t, 0.35, 500, 150, 0.3, 0.7); for (let i = 0; i < 4; i++) horn(c, t + 0.12 + i * 0.17, [8, 7, 6, 5][i], 1, 0.2, 0.8, { stab: true }); tone(c, t + 0.75, 73.4, 36.7, 0.9, 0.3); }, { duck: true }), // fate motif in the mode
     power: cue(0.3, 0.61, (c, t) => { plucks(c, t, [0, 2, 4, 7], 0.07, 0.6, 1.0, I.tar); shim(c, t + 0.05, 0.4, 0.08); tone(c, t, 110, 220, 0.35, 0.14); }),
@@ -87,31 +87,31 @@ export function createSfx(kit, ctx, outs, rng = Math.random) {
       const l = H.sine(9, t, t + 0.9), lg = H.gain(0.1); l.connect(lg); lg.connect(g.gain);
       for (let i = 0; i < 6; i++) sweep(c, t + 0.05 + rng() * 0.8, 0.02, 3000 + rng() * 3000, null, 0.08, 2); mk(c, [n, lp, g, l, lg], t + 0.95); }, { duck: true }),
     water: cue(0.25, 0.73, (c, t) => { tone(c, t, 900 * jit(), 1500, 0.1, 0.2); tone(c, t + 0.08, 1400 * jit(), 2300, 0.16, 0.16); sweep(c, t, 0.06, 2000, 1200, 0.14, 1.2); plucks(c, t + 0.02, [11, 14], 0.06, 0.4, 0.6, I.celesta); }),
-    whoosh: cue(0.12, 4.5, (c, t) => { sweep(c, t, 0.3, 300, 1500, 0.22, 0.6); sweep(c, t, 0.25, 180, 90, 0.1, 0.7, 'lowpass'); }),
+    whoosh: cue(0.12, 3.9, (c, t) => { sweep(c, t, 0.3, 300, 1500, 0.22, 0.6); sweep(c, t, 0.25, 180, 90, 0.1, 0.7, 'lowpass'); }),
     magic: cue(0.35, 1.3, (c, t) => { for (let i = 0; i < 5; i++) tone(c, t + i * 0.05, hz([7, 9, 11, 14, 16][i]) * jit(), null, 0.3, 0.08); shim(c, t, 0.6, 0.1); sweep(c, t, 0.3, 800, 2500, 0.1, 1.5); }),
     revive: cue(0.35, 0.64, (c, t) => { plucks(c, t, [0, 2, 4, 7, 9], 0.1, 0.9, 0.9); tone(c, t, 146.8, 146.8, 1.2, 0.14, 'triangle', 0.2); shim(c, t + 0.2, 0.5, 0.08); }),
     fail: cue(0.3, 0.62, (c, t) => { for (let i = 0; i < 4; i++) mk(c, [], I.tar.play(c.g, t + i * 0.2, hz([4, 3, 2, 1][i]) * jit(), 0.3, 0.7)); tone(c, t + 0.6, hz(1) * 0.25, null, 0.5, 0.2, 'triangle'); tone(c, t + 0.6, hz(2) * 0.25, null, 0.5, 0.12, 'triangle'); drum(c, 'davul', 'dom', t + 0.8, 0.5); }),
     snort: cue(0.1, 1.95, (c, t) => { sweep(c, t, 0.12, 1100 * jit(), 700, 0.28, 1.2); sweep(c, t + 0.16, 0.1, 900 * jit(), 600, 0.22, 1.2); sweep(c, t, 0.05, 3000, 2000, 0.05, 0.7, 'highpass'); tone(c, t, 180 * jit(), 120, 0.12, 0.1, 'sawtooth'); }), // رخش: warning snort
-    reveal: cue(0.55, 0.55, (c, t) => { for (let i = 0; i < 4; i++) { tone(c, t + i * 0.04, hz([7, 9, 11, 14][i]) * jit(), null, 0.5, 0.07); tone(c, t + i * 0.04, hz([7, 9, 11, 14][i]) * jit() * 1.004, null, 0.5, 0.05); } shim(c, t, 0.5, 0.12); drum(c, 'davul', 'timpani', t, 0.5); }), // نور یزدان
+    reveal: cue(0.55, 0.49, (c, t) => { for (let i = 0; i < 4; i++) { tone(c, t + i * 0.04, hz([7, 9, 11, 14][i]) * jit(), null, 0.5, 0.07); tone(c, t + i * 0.04, hz([7, 9, 11, 14][i]) * jit() * 1.004, null, 0.5, 0.05); } shim(c, t, 0.5, 0.12); drum(c, 'davul', 'timpani', t, 0.5); }), // نور یزدان
     capture: cue(0.2, 1.33, (c, t) => { sweep(c, t, 0.35, 500, 200, 0.3, 0.7); tone(c, t + 0.1, 300, 150, 0.25, 0.2, 'triangle');
       const o = H.osc(kit.W.santurSoft, 400, t, t + 0.3), g = H.gain(0); o.frequency.exponentialRampToValueAtTime(180, t + 0.25); H.perc(g.gain, t, 0.003, 0.2, t + 0.3); o.connect(g); g.connect(c.g); mk(c, [o, g], t + 0.35); }), // rope twang
     // ---- 2.3 feedback ----
-    hit: cue(0.08, 1.0, (c, t) => { tone(c, t, 190 * jit(), 95, 0.07, 0.5); sweep(c, t, 0.03, 2200, 1400, 0.35, 1.4); }), // light impact: mid thok + click
-    hitBig: cue(0.25, 1.0, (c, t) => { drum(c, 'davul', 'timpani', t, 0.9); boom(c, t, 95, 40, 0.3, 0.5, 300, 0.8); tone(c, t, 1310, 1300, 0.35, 0.05); }, { duck: true }), // heavy impact
-    weakpoint: cue(0.3, 1.0, (c, t) => { plucks(c, t, [11, 14], 0.07, 0.5, 0.7, I.celesta); shim(c, t, 0.35, 0.06); sweep(c, t, 0.3, 3000, 7000, 0.05, 0.9, 'highpass', 0.05); }), // window open
+    hit: cue(0.08, 0.73, (c, t) => { tone(c, t, 190 * jit(), 95, 0.07, 0.5); sweep(c, t, 0.03, 2200, 1400, 0.35, 1.4); }), // light impact: mid thok + click
+    hitBig: cue(0.25, 0.5, (c, t) => { drum(c, 'davul', 'timpani', t, 0.9); boom(c, t, 95, 40, 0.3, 0.5, 300, 0.8); tone(c, t, 1310, 1300, 0.35, 0.05); }, { duck: true }), // heavy impact
+    weakpoint: cue(0.3, 0.85, (c, t) => { plucks(c, t, [11, 14], 0.07, 0.5, 0.7, I.celesta); shim(c, t, 0.35, 0.06); sweep(c, t, 0.3, 3000, 7000, 0.05, 0.9, 'highpass', 0.05); }), // window open
     miss: cue(0.08, 1.0, (c, t) => { tone(c, t, 230 * jit(), 150, 0.11, 0.3, 'triangle'); sweep(c, t, 0.03, 900, 600, 0.2, 1.2); }), // soft wrong
-    phase: cue(0.4, 1.0, (c, t) => { drum(c, 'davul', 'timpani', t, 1); drum(c, 'davul', 'timpani', t + 0.18, 0.7); horn(c, t + 0.02, 0, 0.25, 0.5, 0.9); mk(c, [], I.wind.play(c.g, t, 0, 0.5, 0.9, { riser: true })); }, { duck: true }), // boss phase change
-    puzzleOk: cue(0.2, 1.0, (c, t) => { plucks(c, t, [4, 7], 0.09, 0.5, 0.8); plucks(c, t + 0.18, [11], 0.09, 0.6, 0.6, I.celesta); }),
-    puzzleBad: cue(0.12, 1.0, (c, t) => { plucks(c, t, [3, 1], 0.12, 0.35, 0.7); }), // gentle muted descent
+    phase: cue(0.4, 0.44, (c, t) => { drum(c, 'davul', 'timpani', t, 1); drum(c, 'davul', 'timpani', t + 0.18, 0.7); horn(c, t + 0.02, 0, 0.25, 0.5, 0.9); mk(c, [], I.wind.play(c.g, t, 0, 0.5, 0.9, { riser: true })); }, { duck: true }), // boss phase change
+    puzzleOk: cue(0.2, 0.66, (c, t) => { plucks(c, t, [4, 7], 0.09, 0.5, 0.8); plucks(c, t + 0.18, [11], 0.09, 0.6, 0.6, I.celesta); }),
+    puzzleBad: cue(0.12, 0.63, (c, t) => { plucks(c, t, [3, 1], 0.12, 0.35, 0.7); }), // gentle muted descent
     event: cue(0.4, 1.0, (c, t) => { sweep(c, t, 0.4, 300, 1500, 0.22, 0.6); boom(c, t + 0.3, 110, 50, 0.2, 0.4, 250, 0.5); }), // environmental event
-    shield: cue(0.3, 1.0, (c, t) => { for (const [r, a] of [[1, 0.2], [2.76, 0.1], [5.4, 0.05]]) tone(c, t, 520 * r * jit(), 518 * r, 0.55, a, 'sine', 0.003); drum(c, 'tombak', 'dom', t, 0.5); }), // guard absorbs a hit
+    shield: cue(0.3, 0.66, (c, t) => { for (const [r, a] of [[1, 0.2], [2.76, 0.1], [5.4, 0.05]]) tone(c, t, 520 * r * jit(), 518 * r, 0.55, a, 'sine', 0.003); drum(c, 'tombak', 'dom', t, 0.5); }), // guard absorbs a hit
     // ---- 2.3 pickups ----
-    collect: cue(0.3, 1.0, (c, t) => { plucks(c, t, [7, 11], 0.07, 0.5, 0.8); shim(c, t + 0.05, 0.3, 0.05); }), // relic fragment
-    chestOpen: cue(0.3, 1.0, (c, t) => { // creak, then a bright reveal
+    collect: cue(0.3, 0.56, (c, t) => { plucks(c, t, [7, 11], 0.07, 0.5, 0.8); shim(c, t + 0.05, 0.3, 0.05); }), // relic fragment
+    chestOpen: cue(0.3, 0.63, (c, t) => { // creak, then a bright reveal
       const o = H.osc(kit.W.saw, 150, t, t + 0.32), lp = H.filter('lowpass', 700, 1.2), g = H.gain(0); o.frequency.setValueAtTime(150, t); o.frequency.linearRampToValueAtTime(210, t + 0.3);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.1, t + 0.04); g.gain.linearRampToValueAtTime(0.06, t + 0.2); g.gain.linearRampToValueAtTime(0, t + 0.32); H.chain(o, lp, g, c.g); mk(c, [o, lp, g], t + 0.35);
       plucks(c, t + 0.3, [0, 4, 7, 11, 14], 0.07, 0.9, 0.9); plucks(c, t + 0.58, [14, 16], 0.06, 0.8, 0.6, I.celesta); shim(c, t + 0.35, 0.5, 0.06); }),
-    equip: cue(0.2, 1.0, (c, t) => { tone(c, t, 2100 * jit(), 2050, 0.12, 0.18); tone(c, t, 3170 * jit(), 3100, 0.09, 0.1); sweep(c, t, 0.05, 1200, 700, 0.15, 0.8); }), // metallic clink + strap
+    equip: cue(0.2, 1.06, (c, t) => { tone(c, t, 2100 * jit(), 2050, 0.12, 0.18); tone(c, t, 3170 * jit(), 3100, 0.09, 0.1); sweep(c, t, 0.05, 1200, 700, 0.15, 0.8); }), // metallic clink + strap
     // ---- UI (own bus) ----
     open: cue(0.15, 1.04, (c, t) => { sweep(c, t, 0.12, 600, 1800, 0.1, 1); plucks(c, t, [7, 11], 0.05, 0.3, 0.6, I.celesta); }, { ui: true }),
     close: cue(0.15, 1.07, (c, t) => { sweep(c, t, 0.12, 1800, 600, 0.1, 1); plucks(c, t, [11, 7], 0.05, 0.3, 0.6, I.celesta); }, { ui: true }),
@@ -122,7 +122,7 @@ export function createSfx(kit, ctx, outs, rng = Math.random) {
   };
 
   // ---- musical stingers (music bus, hall reverb, current maqam). Short; the defeat never falls into a lament.
-  const STINGER_LEVEL = { victory: 0.5, bossDown: 0.55, defeat: 0.45, campaignComplete: 0.5, revive: 0.45 };
+  const STINGER_LEVEL = { victory: 0.36, bossDown: 0.19, defeat: 0.85, campaignComplete: 0.32, revive: 0.6 };
   const stinger = (name, t = ctx.currentTime) => {
     const c = Cue(0.6, STINGER_LEVEL[name] ?? 0.5, outs.music); c.t = t; const g = c.g;
     const pad = (degs, at, dur, vel) => { for (const d of degs) mk(c, [], I.strings.play(g, at, hz(d) * 0.5, dur, vel, { cutoff: 1400, vib: true })); };

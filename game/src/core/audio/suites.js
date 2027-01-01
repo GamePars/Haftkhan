@@ -100,13 +100,13 @@ export const BOSS_KINDS = ['lion', 'thirst', 'dragon', 'witch', 'olad', 'arjang'
 export const BOSS_NAMES = { lion: 'شیر', thirst: 'تشنگی', dragon: 'اژدها', witch: 'جادوگر', olad: 'اولاد', arjang: 'ارژنگ', div: 'دیو سپید' };
 const BOSS_BASE = { bassMode: 'pulse', strings: 0, braamFreq: 4, horn: 0, timpani: 0.3, choir: 0, celesta: 0, harp: 0, wind: 0, ney: 0, dry: 1 };
 export const BOSS_MOODS = {
-  lion: { ...BOSS_BASE, tempo: 1.06, drums: [{ kind: 'davul', level: 0.5 }, { kind: 'big', level: 0.34 }], bass: 0.42, strings: 0.5, braam: 0.5, timpani: 0.5 }, // low strings + big drums
-  thirst: { ...BOSS_BASE, tempo: 1.0, drums: [{ kind: 'davul', level: 0.28, sparse: true }, { kind: 'hoof', level: 0.14 }], bass: 0.12, braam: 0.08, braamFreq: 8, timpani: 0.2, wind: 0.6, ney: 0.5, dry: 0.35 }, // sparse, dry, hot, wind
-  dragon: { ...BOSS_BASE, tempo: 1.08, drums: [{ kind: 'tombak', level: 0.5, toms: true }, { kind: 'davul', level: 0.34 }], bass: 0.55, strings: 0.3, braam: 0.4, horn: 0.5, timpani: 0.3 }, // low ostinato + brass
+  lion: { ...BOSS_BASE, tempo: 1.06, drums: [{ kind: 'davul', level: 0.5 }, { kind: 'big', level: 0.34 }], bass: 0.42, strings: 0.5, braam: 0.22, timpani: 0.4 }, // low strings + big drums
+  thirst: { ...BOSS_BASE, tempo: 1.0, drums: [{ kind: 'davul', level: 0.28, sparse: true }, { kind: 'hoof', level: 0.14 }], bass: 0.12, braam: 0.05, braamFreq: 8, timpani: 0.15, wind: 0.6, ney: 0.5, dry: 0.35 }, // sparse, dry, hot, wind
+  dragon: { ...BOSS_BASE, tempo: 1.08, drums: [{ kind: 'tombak', level: 0.5, toms: true }, { kind: 'davul', level: 0.34 }], bass: 0.55, strings: 0.3, braam: 0.2, horn: 0.5, timpani: 0.25 }, // low ostinato + brass
   witch: { ...BOSS_BASE, tempo: 1.02, drums: [{ kind: 'def', level: 0.36 }, { kind: 'hoof', level: 0.12 }], bass: 0.18, bassMode: 'long', strings: 0.3, braam: 0.05, braamFreq: 8, horn: 0, timpani: 0, celesta: 0.6, harp: 0.6, dry: 1.2 }, // eerie celesta / harp
-  olad: { ...BOSS_BASE, tempo: 1.06, drums: [{ kind: 'hoof', level: 0.7 }, { kind: 'davul', level: 0.48 }], bass: 0.5, strings: 0.2, braam: 0.3, horn: 0.5, timpani: 0.3 }, // galloping
-  arjang: { ...BOSS_BASE, tempo: 1.08, drums: [{ kind: 'davul', level: 0.55 }, { kind: 'tombak', level: 0.4, toms: true }], bass: 0.5, strings: 0.2, braam: 0.35, horn: 0.6, timpani: 0.45 }, // military
-  div: { ...BOSS_BASE, tempo: 1.04, drums: [{ kind: 'big', level: 0.6 }, { kind: 'davul', level: 0.3 }], bass: 0.4, strings: 0.35, braam: 0.45, horn: 0.2, timpani: 0.6, choir: 0.5 }, // timpani + dark choir
+  olad: { ...BOSS_BASE, tempo: 1.06, drums: [{ kind: 'hoof', level: 0.7 }, { kind: 'davul', level: 0.48 }], bass: 0.5, strings: 0.2, braam: 0.16, horn: 0.5, timpani: 0.25 }, // galloping
+  arjang: { ...BOSS_BASE, tempo: 1.08, drums: [{ kind: 'davul', level: 0.55 }, { kind: 'tombak', level: 0.4, toms: true }], bass: 0.5, strings: 0.2, braam: 0.18, horn: 0.6, timpani: 0.38 }, // military
+  div: { ...BOSS_BASE, tempo: 1.04, drums: [{ kind: 'big', level: 0.6 }, { kind: 'davul', level: 0.3 }], bass: 0.4, strings: 0.35, braam: 0.22, horn: 0.2, timpani: 0.5, choir: 0.5 }, // timpani + dark choir
 };
 export function normalizeBossKind(kind) {
   if (typeof kind === 'number' && Number.isFinite(kind)) return BOSS_KINDS[Math.max(0, Math.min(6, Math.round(kind)))];

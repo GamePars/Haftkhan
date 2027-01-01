@@ -84,8 +84,8 @@ export class VoiceTable {
     if (inCat.length >= (POLYPHONY[cat] ?? 8)) steal(this.pick(inCat, t));
     if (cat !== 'ambient' && this.voices.length >= POLYPHONY.total) steal(this.pick(this.voices, t));
     const voice = { name, cat, t, end: t + rule.len, len: rule.len, peak, kill: null };
-    this.voices.push(voice); this.played++;
-    return { ok: true, step, voice };
+    this.voices.push(voice); this.played++; res.voice = voice;
+    return res;
   }
   /** attach the kill hook (fade-out) once the engine built the cue */
   arm(voice, kill) { if (voice) voice.kill = kill; }
