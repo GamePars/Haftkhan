@@ -22,10 +22,26 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // release signing comes from CI (environment secret ANDROID_KEYSTORE_B64 + gradle properties) — never commit the keystore
+        release {
+            def sf = System.getenv('ANDROID_KEYSTORE_FILE') ?: (project.hasProperty('androidReleaseStoreFile') ? project.property('androidReleaseStoreFile') : null)
+            if (sf != null && sf.toString().trim().isEmpty()) sf = null
+            if (sf != null) {
+                storeFile file(sf)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASS') ?: (project.findProperty('androidReleaseStorePassword') ?: '')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: (project.findProperty('androidReleaseKeyAlias') ?: '')
+                keyPassword System.getenv('ANDROID_KEY_PASS') ?: (project.findProperty('androidReleaseKeyPassword') ?: '')
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            def sf = System.getenv('ANDROID_KEYSTORE_FILE') ?: (project.hasProperty('androidReleaseStoreFile') ? project.property('androidReleaseStoreFile') : null)
+            if (sf != null && sf.toString().trim().isEmpty()) sf = null
+            signingConfig sf != null ? signingConfigs.release : null // without secrets: unsigned release APK
         }
     }
 }

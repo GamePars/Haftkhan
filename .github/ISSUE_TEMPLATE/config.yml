@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: سؤال و گفت‌وگو
+    url: https://github.com/GamePars/Haftkhan/discussions
+    about: سؤالات عمومی و ایده‌ها پیش از ثبت Issue

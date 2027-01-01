@@ -1,0 +1,138 @@
+name: Release (production)
+
+# فقط تگ نسخه: v2.2.1 … — deploy فقط پس از تأیید انسانی در environment «production»
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (e.g. v2.2.1)'
+        required: true
+
+permissions:
+  contents: write   # ایجاد GitHub Release
+
+concurrency:
+  group: haftkhan-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  web-and-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: 'game/package-lock.json' }
+      - name: Build web game
+        working-directory: game
+        run: npm ci --no-audit --no-fund && npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: haftkhan-web, path: game/dist/index.html, if-no-files-found: error, retention-days: 90 }
+      - name: Backend type-check and tests
+        working-directory: backend
+        run: npm ci --no-audit --no-fund && npm run build && npm test
+
+  apk-release:
+    needs: [web-and-backend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production          # Required reviewers + فقط تگ v* (تنظیم در Settings → Environments)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: 'game/package-lock.json' }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+      - name: Decode signing keystore (production secret)
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > game/android/app/haftkhan-release.keystore
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 خالی است — APK بدون امضا ساخته می‌شود"
+          fi
+      - name: Build signed release APK
+        working-directory: game
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && 'android/app/haftkhan-release.keystore' || '' }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          npm ci --no-audit --no-fund && npm run build
+          npx cap sync android
+          cd android && chmod +x ./gradlew
+          # Maven Central گاهی 429 می‌دهد: از آینهٔ گوگل می‌رویم
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          def swap = { repos -> repos.all { repo -> if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith('https://repo.maven.apache.org/maven2/')) repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+          settingsEvaluated { s -> swap(s.pluginManagement.repositories) }
+          allprojects { buildscript { repositories { swap(repositories) } }; repositories { swap(repositories) } }
+          GRADLE
+          ./gradlew --no-daemon --stacktrace assembleRelease
+      - name: Verify APK
+        run: |
+          APK="game/android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" || true
+          sha256sum "$APK" | tee apk-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: haftkhan-release-apk
+          path: |
+            game/android/app/build/outputs/apk/release/app-release.apk
+            apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 365
+
+  github-release:
+    needs: [apk-release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: haftkhan-release-apk, path: rel }
+      - uses: actions/download-artifact@v4
+        with: { name: haftkhan-web, path: rel-web }
+      - name: Rename artifacts
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          cp rel/game/android/app/build/outputs/apk/release/app-release.apk "haft-khan-$TAG.apk" 2>/dev/null || cp rel/app-release.apk "haft-khan-$TAG.apk"
+          cp rel-web/index.html "haft-khan-$TAG-web.html"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            haft-khan-*-web.html
+            haft-khan-*.apk
+          body_path: CHANGELOG-2.2.0.fa.md
+          fail_on_unmatched_files: false
+
+  deploy-backend:
+    needs: [apk-release]
+    runs-on: ubuntu-latest            # اگر runner شخصی روی سرور آروان ساختید: [self-hosted, production]
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: Deploy backend to the Arvan VM (tag checkout + compose + migrate + health)
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.ARVAN_HOST }}
+          username: ${{ secrets.ARVAN_USER }}
+          key: ${{ secrets.ARVAN_SSH_KEY }}
+          envs: GITHUB_REF_NAME
+          script_stop: true
+          script: |
+            cd /opt/haftkhan
+            git fetch --tags --force
+            git checkout "${GITHUB_REF_NAME}"
+            deploy/deploy.sh
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}

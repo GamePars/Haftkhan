@@ -1,0 +1,8 @@
+# بازبینی‌کنندهٔ پیش‌فرض همهٔ مسیرها (نام کاربر GitHub)
+*                                             @Amirhosseinesbati
+# هستهٔ گیم‌پلی و ذخیره‌سازی همیشه با مالک پروژه مرور می‌شود
+/game/src/game/                               @Amirhosseinesbati
+/game/src/core/                               @Amirhosseinesbati
+/backend/src/                                 @Amirhosseinesbati
+# فایل‌های CI/CD
+/.github/workflows/                           @Amirhosseinesbati
