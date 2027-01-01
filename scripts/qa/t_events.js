@@ -37,7 +37,7 @@
     const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
     const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
-    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane) if (s && s.z < 1 && ttc(s) < 0.7) G.duck();
+    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane) if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
     if (G.thirstActive && !mine.length && G.thirst < 95) { const w = G.waters.filter((x) => x.active && !x.mirage && x.z > -56 && x.z < -2).sort((a, b) => b.z - a.z)[0]; if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); if (wl !== G.lane) { if (wl < G.lane) G.left(); else G.right(); } } }
   }
   const startKhan = (k, mode = 'endless') => { G.startRun(mode, 0); G.selectBlessing(G.blessingOffer[0]); G.livesLeft = 99; G.freeRevives = 99; G.graceT = 1e9; G.startKhan = k; G.khan = -1; G.encounterDone = false; G.zoneDist = 0; step(2); };
@@ -104,7 +104,7 @@
       startKhan(k); G.closeChoice(); G.pickPath('safe'); // grace stays on: pacing measures time, not skill
       const ride = play(120, () => !G.boss && G.state === 'running');
       const t1 = play(150, () => G.state === 'running' && !!(G.boss || G.finisher));
-      R.pacing[k] = { ride: Math.round(ride * 10) / 10, trial: Math.round((t1) * 10) / 10, total: Math.round((ride + t1) * 10) / 10, won: !!G.run.bosses[k], state: G.state, side: G.side?.def?.id, sideDone: G.side?.done, events: G.env.map((e) => e.kind), puzzle: G.puzzle?.state, frags: G.fragments.filter((f) => f.spawned).length };
+      R.pacing[k] = { ride: Math.round(ride * 10) / 10, trial: Math.round((t1) * 10) / 10, total: Math.round((ride + t1) * 10) / 10, won: !!G.run.bosses[k], state: G.state, cause: G.deathCause || '', failed: G.encounterFailed?.reason || '', phase: G.boss?.phaseIndex, side: G.side?.def?.id, sideDone: G.side?.done, events: G.env.map((e) => e.kind), puzzle: G.puzzle?.state, frags: G.fragments.filter((f) => f.spawned).length };
       step(240);
     }
     R.pacingTotal = Object.values(R.pacing).reduce((s, p) => s + (p.total || 0), 0);

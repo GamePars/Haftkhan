@@ -58,6 +58,12 @@ test('environmental events: every khan has at least one, plans are seeded, each 
     assert.equal(banner, 1, kind); assert.equal(ended, 1, kind); assert.equal(ev.phase, 'done', kind);
     if (['rockslide', 'embers', 'firewhirl', 'banners', 'ice'].includes(kind)) assert.ok(telegraphs >= 1, kind + ' telegraphs');
     if (['rockslide', 'embers', 'firewhirl', 'spores', 'banners'].includes(kind)) { assert.ok(spawns >= 1, kind + ' spawns'); assert.ok(firstSpawnAt >= 1.99, kind + ' spawns only after the 2 s telegraph'); }
+    if (kind === 'rockslide' || kind === 'embers') { // fairness: road spawns roll with the traffic (never overtaking it into a double jump); the game picks a clear lane
+      const ev2 = createEvent(kind, 5); const spawns2 = [];
+      for (let i = 0; i < 600; i++) for (const c of tickEvent(ev2, 1 / 60, () => 0.4)) if (c.cmd === 'spawn') spawns2.push(c);
+      assert.ok(spawns2.length >= 1, kind + ' keeps spawning');
+      for (const c of spawns2) { assert.ok(c.vz <= 2, kind + ' spawn rolls with the road'); assert.ok([0, 1, 2].includes(c.lane), kind + ' spawn lane'); }
+    }
   }
 });
 

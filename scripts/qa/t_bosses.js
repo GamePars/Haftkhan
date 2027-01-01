@@ -35,7 +35,7 @@
     const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
     const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
-    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane) if (s && s.z < 1 && ttc(s) < 0.7) G.duck();
+    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane) if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
     if (G.thirstActive && !mine.length && G.thirst < 95) { const w = G.waters.filter((x) => x.active && !x.mirage && x.z > -56 && x.z < -2).sort((a, b) => b.z - a.z)[0]; if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); if (wl !== G.lane) { if (wl < G.lane) G.left(); else G.right(); } } }
   }
   document.getElementById('btn-daily-close')?.click();
@@ -50,7 +50,7 @@
       step(0.3); G.graceT = 0; G.closeChoice();
       check(id + ': trial starts', G.boss && G.boss.id === id, G.boss && G.boss.id);
       rep.timeLimit = G.boss?.timeLimit; rep.phaseCount = G.boss?.def.phases.length;
-      let lastPhase = -1, shotWindow = false, shotImpact = false, shotTele = false, shotFin = false; let t = 0;
+      let lastPhase = -1, shotWindow = false, shotImpact = false, shotTele = false, shotFin = false, lastChain = null; let t = 0;
       while (t < 120 && G.state === 'running' && (G.boss || G.finisher)) {
         bot(); manual = true; G.t += 1 / 60; realUpdate(1 / 60); manual = false; t += 1 / 60;
         const b = G.boss;
@@ -61,9 +61,11 @@
           if (G.windowPrompt && !shotWindow) { shotWindow = true; rep.windows++; rep.weakSeen = ['dragon', 'olad', 'arjang', 'lion'].some((n) => G.actors[n]?.weak?.visible); await snap('boss-' + tag + '-' + id + '-2-window'); }
           else if (G.windowPrompt) rep.windows++;
           if (G.feel.chain && G.feel.chain.launched && !G.feel.chain.impacted && !rep.flightShot) { rep.flightShot = true; await snap('boss-' + tag + '-' + id + '-3-flight'); }
-          if (G.feel.chain && G.feel.chain.impacted && !shotImpact) { shotImpact = true; rep.impacts++; rep.hitStopAtImpact = G.feel.hitStop; await snap('boss-' + tag + '-' + id + '-3-impact'); }
-          else if (G.feel.chain && G.feel.chain.impacted) rep.impacts++;
         }
+        // one count per chain. Watched outside the boss block: the strike that completes the last phase lands in the same
+        // frame the boss hands over to the finisher (this.boss = null)
+        const ch = G.feel.chain;
+        if (ch && ch.impacted && ch.id !== lastChain) { lastChain = ch.id; rep.impacts++; rep.hitStopAtImpact = G.feel.hitStop; if (!shotImpact) { shotImpact = true; await snap('boss-' + tag + '-' + id + '-3-impact'); } }
         if (G.finisher && !shotFin && G.finisher.t > 0.9) { shotFin = true; await snap('boss-' + tag + '-' + id + '-5-finisher'); }
         if (G.boss && G.boss.timeLeft < 20 && G.boss.timeLeft > 19) G.boss.timeLeft = 60; // keep long fights from timing out under software rendering
       }

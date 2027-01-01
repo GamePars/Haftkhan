@@ -63,7 +63,7 @@
     const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
     const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane)
-    if (s && s.z < 1 && ttc(s) < 0.7) G.duck();
+    if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
     // ---- thirst: steer to real water as soon as one is in reach; never step into a lane where an obstacle is about to land, never sit in a mirage's lane
     if (G.thirstActive && !mine.length) {
       const laneOf = (w) => [-2.3, 0, 2.3].indexOf(w.x);

@@ -50,7 +50,8 @@
         const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
         const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
         if (jd) G.jump();
-        else { const s = mine.find((o) => o.kind === 'high'); if (s && s.z < 1 && ttc(s) < 0.7) G.duck(); }
+        else { // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
+          const s = mine.find((o) => o.kind === 'high'); if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); }
         if (G.thirstActive && G.thirst < 80 && !mine.length) {
           const w = G.waters.filter((w) => w.active && !w.mirage && w.z > -50 && w.z < -2).sort((a, b) => b.z - a.z)[0];
           if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); const freeLane = (l) => !live.some((r) => r.blocked[l] && rowTtc(r) > -0.3 && rowTtc(r) < 1.2); const path = []; for (let l = Math.min(G.lane, wl); l <= Math.max(G.lane, wl); l++) path.push(l); if (wl !== G.lane && path.every(freeLane)) { if (wl < G.lane) G.left(); else G.right(); } } // never steer through a lane that is about to be blocked

@@ -707,10 +707,13 @@ export class Game {
         if (c.cmd === 'banner') { const d = this.envActive.def; Notify.banner({ title: d.name, sub: d.text, tone: 'rose', icon: 'alert', ttl: 2.0 }); this.audio.play('event'); this.audio.play(d.cue); }
         else if (c.cmd === 'telegraph') this.telegraph(c.lanes, c.safe, c.ttl, c.kind);
         else if (c.cmd === 'spawn') {
-          if (c.kind === 'boulder') this.spawnObstacle('boulder', c.lane, -72, { zone, vz: c.vz, bossAttack: false });
-          else if (c.kind === 'ember') this.spawnObstacle('ember', c.lane, -84, { zone });
-          else if (c.kind === 'firewhirl') { const s = this.spawnObstacle('firewhirl', c.lane, -100, { zone, vz: c.vz }); if (s) { s.vx = c.vx; s.soft = true; } }
-          else if (c.kind === 'ghost') this.spawnObstacle('ghost', c.lane, -72, { zone, ghostKind: 'full' });
+          // every event spawn takes a lane that is clear around its arrival (clearLane): an event never stacks a second
+          // jump on top of regular traffic in the same lane
+          const lane = this.clearLane(c.lane, c.kind === 'firewhirl' ? -100 : c.kind === 'ember' ? -84 : -72);
+          if (c.kind === 'boulder') { const s = this.spawnObstacle('boulder', lane, -72, { zone, vz: c.vz, bossAttack: false }); if (s) s.event = 'rock'; }
+          else if (c.kind === 'ember') { const s = this.spawnObstacle('ember', lane, -84, { zone }); if (s) s.event = 'ember'; }
+          else if (c.kind === 'firewhirl') { const s = this.spawnObstacle('firewhirl', lane, -100, { zone, vz: c.vz }); if (s) { s.vx = c.vx; s.soft = true; } }
+          else if (c.kind === 'ghost') this.spawnObstacle('ghost', lane, -72, { zone, ghostKind: 'full' });
         }
         else if (c.cmd === 'gates') this.spawnGates(c.lane);
         else if (c.cmd === 'haze') { this.hazeAmount = c.amount; HUD.haze(c.amount, this.envActive.kind === 'spores' ? '#c77dff' : '#e0c080'); }
@@ -793,6 +796,15 @@ export class Game {
     this.spawnCoinLine(lane, -96, 'flat');
   }
   /** game events feed the side objective (events.js) */
+  /** A lane for an environmental spawn: the preferred one unless another obstacle (traffic or an earlier event spawn) sits
+   *  within `span` units of its arrival depth; then a lane without one. With every spawn rolling at road speed the picture at
+   *  arrival is the picture now, so an event never demands two jumps in a row. */
+  clearLane(preferred, z, span = 30) {
+    const busy = (l) => this.slots.some((s) => s.active && !s.ghost && !s.ignore && s.lane === l && s.z > z - span && s.z < z + span);
+    if (!busy(preferred)) return preferred;
+    const free = [0, 1, 2].filter((l) => !busy(l));
+    return free.length ? free[Math.floor(this.random() * free.length)] : preferred;
+  }
   onEvent(ev) {
     if (!this.side) return;
     const before = this.side.done || this.side.failed;
@@ -1134,7 +1146,7 @@ export class Game {
       s.group.clear();
     }
     s.active = false; if (s.group) s.group.visible = false;
-    s.ownMaterials = false; s.ghost = false; s.timed = null; s.struck = false; s.soft = false; s.dive = false; s.spear = false; s.duel = false; s.feint = null; s.shift = null; s.second = false; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null;
+    s.ownMaterials = false; s.ghost = false; s.timed = null; s.struck = false; s.soft = false; s.event = null; s.warned = false; s.dive = false; s.spear = false; s.duel = false; s.feint = null; s.shift = null; s.second = false; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null;
   }
 
   moveStuff(dt) {
@@ -1146,6 +1158,8 @@ export class Game {
       s.group.position.z = s.z;
       if (s.vx) { s.x += s.vx * dt; s.group.position.x = s.x; s.lane = s.x < -1.15 ? 0 : s.x > 1.15 ? 2 : 1; }
       if (s.tick) s.tick(this.t, dt);
+      // event spawns (rockslide boulders, ember rain) ring their lane once, ~1.4 s before contact — the boss telegraph's language
+      if (s.event && !s.warned && running && s.z > -(this.speed + s.vz) * 1.4) { s.warned = true; this.telegraph([s.lane], null, 1.3, s.event); }
       if (s.legs) { s.legs[0].rotation.x = Math.sin(this.t * 14) * 0.7; s.legs[1].rotation.x = -Math.sin(this.t * 14) * 0.7; }
       if (s.ghost) { const k = clamp((s.z + 10) / 12, 0, 1); const flick = 0.55 + Math.sin(this.t * 16 + s.z) * 0.18; s.group.traverse((o) => { if (o.isMesh && o.material && o.material.opacity !== undefined && o.userData.ghost) o.material.opacity = flick * (1 - k); }); s.group.visible = k < 0.98; }
       if (s.revealT > 0) { s.revealT -= dt; if (s.marker) s.marker.material.opacity = Math.min(1, s.revealT * 2); if (s.revealT <= 0 && s.marker) s.marker.visible = false; }

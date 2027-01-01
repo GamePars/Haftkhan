@@ -257,7 +257,7 @@ export const DIRECTORS = {
         if (enc.next <= 0 && !enc.charging) {
           enc.next = 2.1 + g.random() * 0.6; enc.charging = true; enc.chargeT = 0.9;
           g.spawnObstacle(g.random() < 0.5 ? 'lassoLow' : 'lassoHigh', 1, -44, { zone: 4, bossAttack: true, challengeEvent: 'lasso_evaded', wave: wave(enc) });
-          g.audio.play('whoosh'); enc.attacks = (enc.attacks || 0) + 1;
+          g.audio.play('whoosh'); g.telegraph([1], null, 1.5, 'lasso'); enc.attacks = (enc.attacks || 0) + 1; // the middle lane rings in Olad's colour: jump or duck
         }
       } else if (ph === 'lasso2') {
         if (enc.next <= 0 && !enc.charging) {
@@ -265,7 +265,7 @@ export const DIRECTORS = {
           const first = g.random() < 0.5 ? 'lassoLow' : 'lassoHigh', second = first === 'lassoLow' ? 'lassoHigh' : 'lassoLow'; const w = wave(enc);
           g.spawnObstacle(first, 1, -44, { zone: 4, bossAttack: true, challengeEvent: 'lasso_evaded', wave: w });
           g.spawnObstacle(second, 1, -44 - Math.max(9, g.speed * 0.85), { zone: 4, bossAttack: true, challengeEvent: 'lasso_evaded', wave: w, second: true });
-          g.audio.play('whoosh'); enc.attacks = (enc.attacks || 0) + 1;
+          g.audio.play('whoosh'); g.telegraph([1], null, 1.5, 'lasso'); enc.attacks = (enc.attacks || 0) + 1;
           g.coachOnce('trial_lasso2', { gesture: 'down', title: 'کمندِ دوتایی', sub: 'بپر، سپس بی‌درنگ خم شو' }, 2.6, 1.4);
         }
       } else if (ph === 'capture') {

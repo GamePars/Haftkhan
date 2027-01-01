@@ -137,8 +137,10 @@ export function tickEvent(ev, dt, rnd = Math.random) {
   // active
   ev.next -= dt;
   switch (ev.kind) {
-    case 'rockslide': if (ev.next <= 0) { ev.next = 0.9; const lane = Math.floor(rnd() * 3); CMDS.push({ cmd: 'spawn', kind: 'boulder', lane, vz: 7 }); CMDS.push({ cmd: 'telegraph', lanes: [lane], safe: null, ttl: 1.4, kind: 'rockslide' }); } break;
-    case 'embers': if (ev.next <= 0) { ev.next = 1.1; const lane = Math.floor(rnd() * 3); CMDS.push({ cmd: 'spawn', kind: 'ember', lane, vz: 0 }); CMDS.push({ cmd: 'telegraph', lanes: [lane], safe: null, ttl: 1.4, kind: 'embers' }); } break;
+    // boulders / embers roll with the road (vz ≤ 2) and the game places them in a lane that is clear around their arrival:
+    // they never overtake regular traffic, so no lane ever asks for two jumps in a row. The lane rings ~1.4 s before contact.
+    case 'rockslide': if (ev.next <= 0) { ev.next = 1.0; CMDS.push({ cmd: 'spawn', kind: 'boulder', lane: Math.floor(rnd() * 3), vz: 2 }); } break;
+    case 'embers': if (ev.next <= 0) { ev.next = 1.1; CMDS.push({ cmd: 'spawn', kind: 'ember', lane: Math.floor(rnd() * 3), vz: 0 }); } break;
     case 'firewhirl': if (ev.next <= 0) { ev.next = 9; CMDS.push({ cmd: 'spawn', kind: 'firewhirl', lane: ev.lane, vz: 3, vx: ev.dir * 1.6 }); } break;
     case 'sandstorm': if (ev.next <= 0) { ev.next = 9; CMDS.push({ cmd: 'bonus', seconds: 0.4 }); } break;
     case 'spores': if (ev.next <= 0) { ev.next = 2.2; const lane = Math.floor(rnd() * 3); CMDS.push({ cmd: 'spawn', kind: 'ghost', lane, vz: 0 }); } break;

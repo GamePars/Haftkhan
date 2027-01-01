@@ -91,10 +91,13 @@ The ride is filled with content, never with empty road:
   `nomirage` (سراب‌نشناس), `perfect` (یک پنجرهٔ عالی), `fragments` (هر سه یادگار), `torches` (مشعل‌های غار).
   Reward 80–140 coins (table in §5), paid on trial victory.
 - **Environmental events** (one or two per ride, telegraphed 2 s ahead, each with its own audio cue):
-  rockslide detour (khan 3, 7: two lanes blocked, boulders tumble), sandstorm (khan 2: fog closes in, lane cues
-  brighter), fire whirl (khan 3: a slow fire column crossing lanes), spore clouds (khan 4: haze + extra
-  illusions), banner gates (khan 5: ride through the marked gate for coins), ember rain (khan 6: telegraphed
-  ember spots), ice patches (khan 7: lane changes slide/overshoot for 4 s).
+  rockslide detour (khan 1, 3, 7: boulders roll down a telegraphed lane), sandstorm (khan 2: fog closes in, lane cues
+  brighter), fire whirl (khan 3: a slow fire column crossing lanes — a hit only stumbles), spore clouds (khan 4: haze +
+  extra illusions), banner gates (khan 5: ride through the marked gate for coins), ember rain (khan 6: telegraphed
+  ember spots, jumpable), ice patches (khan 7: lane changes slide/overshoot for 4 s).
+  Fairness rule (unit-tested): road spawns (boulders, embers) roll with the traffic (`vz` ≤ 2) and the game places each
+  one in a lane that is clear for 30 units around its arrival (`clearLane`), so an event never stacks a second jump on
+  regular traffic; each rings its lane ~1.4 s before contact, the same cue language as the boss telegraphs.
 - **Collectibles** — 3 hidden «یادگار» fragments per khan (golden shard, slightly off the coin lines; one needs
   a jump). Saved additively in `save.fragments['k<zone>-<i>']`; all three → a deferred feed item (the treasury
   note itself belongs to the content stream).
