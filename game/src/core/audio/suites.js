@@ -66,7 +66,7 @@ export const ZONE_MOODS = [
   { // 7 غارِ دیو سپید — dark, heavy: low choir-like pad, big slow drums; lead in the mid register for phone speakers
     id: 'div', name: 'غارِ دیو سپید', ist: 0, register: 1, meters: ['4/4', '6/8', '4/4'], bpm: [52, 62], tempo: 1,
     lead: ['tar', 'strings', 'santur'], leadLevel: 1.0, accomp: 'sparse', accompLevel: 0.42, pad: 'choir', padLevel: 0.48,
-    drone: 0.3, bass: 0.3, bassMode: 'long', brass: 0.16, celesta: 0.12, harp: 0, drums: [{ kind: 'hoof', level: 0.26 }, { kind: 'big', level: 0.42, sparse: true }, { kind: 'tombak', level: 0.12 }],
+    drone: 0.3, bass: 0.3, bassMode: 'long', brass: 0.16, celesta: 0.12, harp: 0, drums: [{ kind: 'hoof', level: 0.26 }, { kind: 'big', level: 0.3, sparse: true }, { kind: 'tombak', level: 0.12 }],
     density: 0.32, energy: 0.2, lilt: 0.3, rest: 0.45, rangeLow: 4, rangeHigh: 6, orn: ORN(0.12, 0.2, 0.45, 0.06, 0.25, 0.6), send: 1.1,
   },
 ];
@@ -98,15 +98,15 @@ export function moodOf(zone) { return zone === -2 ? CODEX_MOOD : zone === -3 ? E
 //   wind (noise swells) · ney (long wails) · dry (< 1 = less reverb) · tempo (× the ride tempo)
 export const BOSS_KINDS = ['lion', 'thirst', 'dragon', 'witch', 'olad', 'arjang', 'div'];
 export const BOSS_NAMES = { lion: 'شیر', thirst: 'تشنگی', dragon: 'اژدها', witch: 'جادوگر', olad: 'اولاد', arjang: 'ارژنگ', div: 'دیو سپید' };
-const BOSS_BASE = { bassMode: 'pulse', strings: 0, braamFreq: 4, horn: 0, timpani: 0.3, choir: 0, celesta: 0, harp: 0, wind: 0, ney: 0, dry: 1 };
+const BOSS_BASE = { bassMode: 'pulse', strings: 0, braamFreq: 4, horn: 0, timpani: 0.3, choir: 0, celesta: 0, harp: 0, wind: 0, ney: 0, dry: 1, trim: 1 }; // trim: overall level of the part (measured so every trial sits within 2 dB of its ride)
 export const BOSS_MOODS = {
-  lion: { ...BOSS_BASE, tempo: 1.06, drums: [{ kind: 'davul', level: 0.5 }, { kind: 'big', level: 0.34 }], bass: 0.42, strings: 0.5, braam: 0.22, timpani: 0.4 }, // low strings + big drums
-  thirst: { ...BOSS_BASE, tempo: 1.0, drums: [{ kind: 'davul', level: 0.28, sparse: true }, { kind: 'hoof', level: 0.14 }], bass: 0.12, braam: 0.05, braamFreq: 8, timpani: 0.15, wind: 0.6, ney: 0.5, dry: 0.35 }, // sparse, dry, hot, wind
-  dragon: { ...BOSS_BASE, tempo: 1.08, drums: [{ kind: 'tombak', level: 0.5, toms: true }, { kind: 'davul', level: 0.34 }], bass: 0.55, strings: 0.3, braam: 0.2, horn: 0.5, timpani: 0.25 }, // low ostinato + brass
+  lion: { ...BOSS_BASE, tempo: 1.06, drums: [{ kind: 'davul', level: 0.35 }, { kind: 'big', level: 0.24 }], bass: 0.42, strings: 0.5, braam: 0.22, timpani: 0.24, trim: 0.8 }, // low strings + big drums
+  thirst: { ...BOSS_BASE, tempo: 1.0, drums: [{ kind: 'davul', level: 0.2, sparse: true }, { kind: 'hoof', level: 0.14 }], bass: 0.12, braam: 0.05, braamFreq: 8, timpani: 0.1, wind: 0.6, ney: 0.5, dry: 0.35 }, // sparse, dry, hot, wind
+  dragon: { ...BOSS_BASE, tempo: 1.08, drums: [{ kind: 'tombak', level: 0.5, toms: true }, { kind: 'davul', level: 0.24 }], bass: 0.55, strings: 0.3, braam: 0.2, horn: 0.5, timpani: 0.15 }, // low ostinato + brass
   witch: { ...BOSS_BASE, tempo: 1.02, drums: [{ kind: 'def', level: 0.36 }, { kind: 'hoof', level: 0.12 }], bass: 0.18, bassMode: 'long', strings: 0.3, braam: 0.05, braamFreq: 8, horn: 0, timpani: 0, celesta: 0.6, harp: 0.6, dry: 1.2 }, // eerie celesta / harp
-  olad: { ...BOSS_BASE, tempo: 1.06, drums: [{ kind: 'hoof', level: 0.7 }, { kind: 'davul', level: 0.48 }], bass: 0.5, strings: 0.2, braam: 0.16, horn: 0.5, timpani: 0.25 }, // galloping
-  arjang: { ...BOSS_BASE, tempo: 1.08, drums: [{ kind: 'davul', level: 0.55 }, { kind: 'tombak', level: 0.4, toms: true }], bass: 0.5, strings: 0.2, braam: 0.18, horn: 0.6, timpani: 0.38 }, // military
-  div: { ...BOSS_BASE, tempo: 1.04, drums: [{ kind: 'big', level: 0.6 }, { kind: 'davul', level: 0.3 }], bass: 0.4, strings: 0.35, braam: 0.22, horn: 0.2, timpani: 0.5, choir: 0.5 }, // timpani + dark choir
+  olad: { ...BOSS_BASE, tempo: 1.06, drums: [{ kind: 'hoof', level: 0.7 }, { kind: 'davul', level: 0.34 }], bass: 0.5, strings: 0.2, braam: 0.16, horn: 0.5, timpani: 0.15 }, // galloping
+  arjang: { ...BOSS_BASE, tempo: 1.08, drums: [{ kind: 'davul', level: 0.38 }, { kind: 'tombak', level: 0.4, toms: true }], bass: 0.5, strings: 0.2, braam: 0.18, horn: 0.6, timpani: 0.23, trim: 0.85 }, // military
+  div: { ...BOSS_BASE, tempo: 1.04, drums: [{ kind: 'big', level: 0.24 }, { kind: 'davul', level: 0.14 }], bass: 0.4, strings: 0.35, braam: 0.12, horn: 0.2, timpani: 0.14, choir: 0.75, trim: 0.55 }, // dark choir + heavy timpani
 };
 export function normalizeBossKind(kind) {
   if (typeof kind === 'number' && Number.isFinite(kind)) return BOSS_KINDS[Math.max(0, Math.min(6, Math.round(kind)))];
@@ -191,7 +191,7 @@ export function zonePlan(suite, zone, rng) {
 export function bossPlan(suite, kind) {
   const k = normalizeBossKind(kind) || 'lion';
   const b = BOSS_MOODS[k];
-  return { kind: k, drums: b.drums, bass: b.bass, bassMode: b.bassMode, strings: b.strings, braam: b.braam, braamFreq: b.braamFreq, horn: b.horn, timpani: b.timpani, choir: b.choir, celesta: b.celesta, harp: b.harp, wind: b.wind, ney: b.ney, dry: b.dry, tempo: b.tempo };
+  return { kind: k, drums: b.drums, bass: b.bass, bassMode: b.bassMode, strings: b.strings, braam: b.braam, braamFreq: b.braamFreq, horn: b.horn, timpani: b.timpani, choir: b.choir, celesta: b.celesta, harp: b.harp, wind: b.wind, ney: b.ney, dry: b.dry, tempo: b.tempo, trim: b.trim };
 }
 
 export const styleLabel = (id) => (MUSIC_STYLES.find((s) => s.id === id) || MUSIC_STYLES[0]).label;

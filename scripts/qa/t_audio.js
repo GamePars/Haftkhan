@@ -10,13 +10,25 @@
   const SR = 22050, SEC = 30; // QA renders: 30 s per scene at 22.05 kHz (half the samples, same engine)
   const rand = () => 20221221; // fixed seed: renders are reproducible
 
+  // BS.1770-4 integrated loudness in JS (K-weighting: high-shelf + high-pass, 400 ms blocks, −70 / −10 LU gates)
+  const kFilter = (sr, f0, q, gainDb, kind) => { const A = Math.pow(10, gainDb / 40), w0 = 2 * Math.PI * f0 / sr, alpha = Math.sin(w0) / (2 * q), c = Math.cos(w0);
+    if (kind === 'hs') { const sq = 2 * Math.sqrt(A) * alpha; return { b: [A * ((A + 1) + (A - 1) * c + sq), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sq)], a: [(A + 1) - (A - 1) * c + sq, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sq] }; }
+    return { b: [(1 + c) / 2, -(1 + c), (1 + c) / 2], a: [1 + alpha, -2 * c, 1 - alpha] }; };
+  const biquad = (x, f) => { const a0 = f.a[0], b0 = f.b[0] / a0, b1 = f.b[1] / a0, b2 = f.b[2] / a0, a1 = f.a[1] / a0, a2 = f.a[2] / a0, y = new Float64Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; } return y; };
+  const lufs = (buf) => { const sr = buf.sampleRate, L = buf.getChannelData(0), R = buf.getChannelData(1), f1 = kFilter(sr, 1681.97, 0.7072, 3.9998, 'hs'), f2 = kFilter(sr, 38.135, 0.5003, 0, 'hp');
+    const yl = biquad(biquad(L, f1), f2), yr = biquad(biquad(R, f1), f2), blk = Math.round(sr * 0.4), hop = Math.round(sr * 0.1), ms = [];
+    for (let i = 0; i + blk <= L.length; i += hop) { let s = 0; for (let j = i; j < i + blk; j++) s += yl[j] * yl[j] + yr[j] * yr[j]; ms.push(s / blk); }
+    const l = ms.filter((m) => m > 0).map((m) => -0.691 + 10 * Math.log10(m)), a = l.filter((v) => v > -70); if (!a.length) return null;
+    const p = (v) => Math.pow(10, (v + 0.691) / 10), thr = -0.691 + 10 * Math.log10(a.reduce((s, v) => s + p(v), 0) / a.length) - 10, g = a.filter((v) => v > thr);
+    return +(-0.691 + 10 * Math.log10(g.reduce((s, v) => s + p(v), 0) / g.length)).toFixed(2); };
   const analyse = (buf, seconds) => {
     const L = buf.getChannelData(0), Rr = buf.getChannelData(1), n = L.length, w = Math.floor(buf.sampleRate * 0.1), rmsW = [];
     let peak = 0, sum = 0;
     for (let i = 0; i < n; i += w) { let s = 0; const m = Math.min(n, i + w); for (let j = i; j < m; j++) { const a = Math.max(Math.abs(L[j]), Math.abs(Rr[j])); if (a > peak) peak = a; const v = (L[j] * L[j] + Rr[j] * Rr[j]) / 2; s += v; sum += v; } rmsW.push(Math.sqrt(s / Math.max(1, m - i))); }
     const per5 = []; for (let i = 0; i < rmsW.length; i += 50) { const seg = rmsW.slice(i, i + 50); per5.push(+db(Math.sqrt(seg.reduce((a, b) => a + b * b, 0) / seg.length)).toFixed(1)); }
     let gap = 0, maxGap = 0; for (const v of rmsW) { if (v < 1e-5) { gap += 0.1; maxGap = Math.max(maxGap, gap); } else gap = 0; }
-    return { peakDb: +db(peak).toFixed(1), rmsDb: +db(Math.sqrt(sum / n)).toFixed(1), per5, maxGap: +maxGap.toFixed(2) };
+    return { peakDb: +db(peak).toFixed(1), rmsDb: +db(Math.sqrt(sum / n)).toFixed(1), per5, maxGap: +maxGap.toFixed(2), lufs: seconds >= 3 ? lufs(buf) : null };
   };
   const liveVoices = (log, seconds) => { let maxLive = 0; for (let t = 0; t < seconds; t += 0.5) { const c = log.reduce((a, x) => a + (x.t <= t && x.end > t ? 1 : 0), 0); if (c > maxLive) maxLive = c; } return maxLive; };
   const leadPitches = (log) => log.filter((x) => x.bus === 'lead').map((x) => Math.round(x.hz * 10));
@@ -49,6 +61,7 @@
       check(`${name}: audible (RMS -32..-12 dB)`, a.rmsDb > -32 && a.rmsDb < -12, a.rmsDb);
       check(`${name}: every 5 s window sounds`, a.per5.every((v) => v > -40), a.per5);
       check(`${name}: sane density (20..700 notes / 10 s)`, e.stats.notes * 10 / SEC >= 20 && e.stats.notes * 10 / SEC <= 700, e.stats.notes * 10 / SEC);
+      check(`${name}: music loudness −20…−16 LUFS`, a.lufs >= -20 && a.lufs <= -16, a.lufs);
       if (name === 'khan1') leads.base = leadPitches(log);
     }
     R.info.scenes = table;

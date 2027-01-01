@@ -27,7 +27,7 @@ const LEAD_PAN = { ney: -0.1, santur: -0.12, tar: -0.22, strings: 0, horn: 0.12,
 // Loudness trim per scene (zone −1 menu, −2 codex, −3 end) so every context sits at the same loudness, then the
 // global gain. Peaks: the DynamicsCompressor is a gentle limiter (Chromium adds ≈ +1 dB makeup at these settings); a
 // soft-clip shaper after it keeps the true peak below −1 dBTP for any input.
-export const ZONE_TRIM = { '-3': 3.5, '-2': 2.6, '-1': 2.9, 0: 2.0, 1: 1.52, 2: 2.3, 3: 2.15, 4: 1.26, 5: 1.5, 6: 1.67 };
+export const ZONE_TRIM = { '-3': 3.5, '-2': 2.6, '-1': 2.75, 0: 2.0, 1: 1.52, 2: 2.3, 3: 2.15, 4: 1.26, 5: 1.5, 6: 1.9 };
 export const MIX = { music: 1.12, sfx: 0.7, ui: 0.9, ambient: 1.0, revMusic: 0.5, revSfx: 0.4, revAmb: 0.5, limit: { threshold: -4, knee: 6, ratio: 12, attack: 0.002, release: 0.12 }, ceiling: 0.84, duckDb: 3, boss: 0.6 };
 
 export class AudioEngine {
@@ -268,8 +268,8 @@ export class AudioEngine {
     if (sting && this.boss && this.playing) { // trial stinger: a braam and a timpani hit on the full-level brass/drums buses
       const L = this.layers[this.layers.length - 1]; if (!L) return;
       const dest = L.buses.brass.n, dz = L.buses.drums.n;
-      this.kit.instruments.braam.play(dest, now + 0.02, L.seq.hz(0, 0.25), 1.6, 0.5, { big: true });
-      this.kit.drums.davul.timpani.play(dz, now + 0.02, 0.55);
+      this.kit.instruments.braam.play(dest, now + 0.02, L.seq.hz(0, 0.25), 1.6, 0.38, { big: true });
+      this.kit.drums.davul.timpani.play(dz, now + 0.02, 0.42);
     }
   }
   /** the seconds before a trial: a tension layer (low strings swell, heartbeat, riser) over the ride */
@@ -419,7 +419,7 @@ export class AudioEngine {
   _playEvent(L, ev) {
     const inst = this.kit.instruments[ev.inst];
     const bus = L.buses[ev.bus] || L.buses.lead; const dest = bus.n;
-    const lvl = ev.bus === 'drums' ? 1 : ev.bus === 'boss' ? MIX.boss : (L.plan.levels[ev.bus] ?? 1); // the boss part adds energy, not loudness
+    const lvl = ev.bus === 'drums' ? 1 : ev.bus === 'boss' ? MIX.boss * (L.seq.bossPlan.trim ?? 1) : (L.plan.levels[ev.bus] ?? 1); // the boss part adds energy, not loudness
     let end;
     if (inst) { const opts = Object.assign({}, ev.opts); if (ev.inst === 'strings' && ev.bus === 'lead') opts.lead = true; if (ev.inst === 'santur' && ev.bus === 'accomp') opts.ring = ev.dur * 1.8 + 0.2; end = inst.play(dest, ev.t, ev.hz, ev.dur, clamp(ev.vel * lvl, 0, 1.3), opts); }
     else { const kit = this.kit.drums[ev.inst]; if (!kit || !kit[ev.opts.stroke]) return; end = kit[ev.opts.stroke].play(dest, ev.t, ev.vel * (DRUM_TRIM[ev.inst] ?? 1)); }
