@@ -35,7 +35,7 @@
     if (target === G.lane && softLanes.includes(G.lane)) { const alt = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2 && !softLanes.includes(l) && !solid.some((q) => q.kind === 'full' && q.lane === l && q.z > -45 && q.z < 3)); if (alt.length) target = alt[0]; } // no hard row ahead: still leave the fire whirl's lane
     if (target !== G.lane) { if (target < G.lane) G.left(); else G.right(); return; }
     const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
-    const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
+    const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.38 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
     const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane) if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
     if (G.thirstActive && !mine.length && G.thirst < 95) { const w = G.waters.filter((x) => x.active && !x.mirage && x.z > -56 && x.z < -2).sort((a, b) => b.z - a.z)[0]; if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); if (wl !== G.lane) { if (wl < G.lane) G.left(); else G.right(); } } }
