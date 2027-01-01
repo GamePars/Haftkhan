@@ -64,6 +64,13 @@ jobs:
         working-directory: game/android
         run: |
           chmod +x ./gradlew
+          # Maven Central rate-limits (HTTP 429) on shared runners: route it through Google's mirror
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          def swap = { repos -> repos.all { repo -> if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith('https://repo.maven.apache.org/maven2/')) repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+          settingsEvaluated { s -> swap(s.pluginManagement.repositories) }
+          allprojects { buildscript { repositories { swap(repositories) } }; repositories { swap(repositories) } }
+          GRADLE
           ./gradlew --no-daemon --stacktrace assembleDebug
       - name: Verify APK and checksum
         run: |
