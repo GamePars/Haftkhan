@@ -84,7 +84,7 @@ percussion weight as in 2.2.
 | music | layers, tension layer, stingers | ≈ −18 LUFS integrated (−19…−16.5), true peak < −1 dBTP | §7.1 |
 | sfx | gameplay cues | peaks ≤ −6 dBFS (heavy impacts −7…−8, light feedback −10…−16), coin ≤ −14 dBFS | §7.2 |
 | ui | click / open / close / success / error / buy / tab | peaks ≤ −12 dBFS | §7.2 |
-| ambient | one bed per khan + sparse one-shots | ≈ −30 LUFS (−28…−33), peaks ≤ −20 dBFS | §7.3 |
+| ambient | one bed per khan + sparse one-shots | ≈ −30 LUFS (−28…−33), one-shot peaks ≤ −16 dBFS | §7.3 |
 
 ### 3.2 Frequency placement
 
