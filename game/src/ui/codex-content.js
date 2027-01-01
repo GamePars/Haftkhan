@@ -48,9 +48,9 @@ export const KIND = deepFreeze({
 // ---------------------------------------------------------------------------------------------- sections
 // Navigation layout. The four `cards` sections are the QA-contract tabs (`data-tab`: khans / chars / beasts / treasure —
 // t_e2e.js counts exactly four of them). With FLAT_NAV = false the five `reading` sections form a second nav row
-// (`data-sec`). Set FLAT_NAV to true (once t_e2e.js:215 accepts `>= 4`) and every section becomes a `[data-tab]` tab in
-// one horizontally scrollable row — codex.js handles both layouts and scrolls the active tab into view.
-const FLAT_NAV = false;
+// (`data-sec`). With FLAT_NAV = true every section is a `[data-tab]` tab in one horizontally scrollable row
+// (codex.js handles both layouts and scrolls the active tab into view). t_e2e.js checks the four contract keys exist.
+const FLAT_NAV = true;
 export const SECTIONS = deepFreeze([
   { key: 'khans', tier: 'cards', title: 'هفت‌خان', intro: 'هفت دشواریِ راهِ رستم به مازندران، خان‌به‌خان؛ با بیت‌ها و معنیِ هر بیت.' },
   { key: 'chars', tier: 'cards', title: 'پهلوانان و شخصیت‌ها', intro: 'رستم، رخش، زال و دیگر آدم‌ها و موجودهای این داستان.' },

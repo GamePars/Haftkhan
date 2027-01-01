@@ -212,7 +212,7 @@
       s.lowFlash = true; window.UI.applyAccessibility(); check('settings: low-flash class applied', document.body.classList.contains('low-flash')); s.lowFlash = false; window.UI.applyAccessibility();
       // codex tabs + bestiary
       window.UI.openMeta('codex');
-      check('codex: four tabs', document.querySelectorAll('#meta-body [data-tab]').length === 4);
+      check('codex: section tabs (khans/chars/beasts/treasure present)', ['khans', 'chars', 'beasts', 'treasure'].every((k) => document.querySelector('#meta-body [data-tab="' + k + '"]')));
       document.querySelector('#meta-body [data-tab="beasts"]').click();
       check('codex: bestiary shows discovered beasts', document.querySelectorAll('#meta-body .beast:not(.locked)').length >= 6, document.querySelectorAll('#meta-body .beast:not(.locked)').length);
       document.querySelector('#meta-body [data-tab="treasure"]').click();
