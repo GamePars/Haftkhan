@@ -231,6 +231,48 @@ def print_table(rows):
               f"{peak} {tp} {cent} {i.get('notes', 0) / r['seconds']:7.1f} {str(i.get('voicesPerSec') if i.get('voicesPerSec') is not None else '-'):>6}  {fl}")
 
 
+def markdown(rows):
+    """measurement tables for docs/design/AUDIO_2.3.md (§7), generated from the rendered numbers"""
+    NL = '\n'
+    def info(r):
+        return r.get('info') or {}
+    out = []
+    music = [r for r in rows if r.get('set') in ('music', 'boss') and 'error' not in r]
+    out.append('**7.1 Music contexts** (default music volume 0.6; 40 s rides / 30 s boss; seed 20221221)' + NL)
+    out.append('| scenario | maqam | meter | bpm | lead | LUFS | LRA | peak dBFS | true peak dBTP | centroid Hz | notes/s | voices/s |')
+    out.append('|---|---|---|---|---|---|---|---|---|---|---|---|')
+    for r in music:
+        i = info(r)
+        out.append(f"| {r['name']} | {i.get('maqam') or '–'} | {i.get('meter') or '–'} | {i.get('bpm') or '–'} | {i.get('lead') or '–'} | {r['lufs']:.1f} | {r['lra']:.1f} | {r['peak']:.1f} | {r['true_peak']:.1f} | {r['centroid']} | {i.get('notes', 0) / r['seconds']:.1f} | {i.get('voicesPerSec') if i.get('voicesPerSec') is not None else '–'} |")
+    cues = [r for r in rows if r.get('set') in ('sfx', 'ui', 'coin') and 'error' not in r]
+    out.append(NL + '**7.2 Effects and UI** (isolated, at the default volumes; peak = sample peak; length = seconds above −50 dBFS)' + NL)
+    out.append('| cue | bus | peak dBFS | true peak dBTP | length s | centroid Hz |')
+    out.append('|---|---|---|---|---|---|')
+    for r in cues:
+        n = r['name'].replace('cue_', '').replace('ui_', '')
+        out.append(f"| {n} | {'ui' if r['set'] == 'ui' else 'sfx'} | {r['peak']:.1f} | {r['true_peak']:.1f} | {r['active']:.2f} | {r['centroid']} |")
+    sting = [r for r in rows if r.get('set') == 'stinger' and 'error' not in r]
+    out.append(NL + '**Stingers** (music bus, current maqam)' + NL)
+    out.append('| stinger | LUFS | peak dBFS | true peak dBTP | length s |')
+    out.append('|---|---|---|---|---|')
+    for r in sting:
+        out.append(f"| {r['name'].replace('stinger_', '')} | {r['lufs']:.1f} | {r['peak']:.1f} | {r['true_peak']:.1f} | {r['active']:.2f} |")
+    amb = [r for r in rows if r.get('set') == 'ambience' and 'error' not in r]
+    out.append(NL + '**7.3 Ambience beds** (default ambient volume 0.6, 16 s)' + NL)
+    out.append('| khan | LUFS | LRA | peak dBFS | centroid Hz | voices/s |')
+    out.append('|---|---|---|---|---|---|')
+    for r in amb:
+        out.append(f"| {r['name'].replace('ambience_', '')} | {r['lufs']:.1f} | {r['lra']:.1f} | {r['peak']:.1f} | {r['centroid']} | {info(r).get('voicesPerSec', '–')} |")
+    sc = [r for r in rows if r.get('set') == 'scenario' and 'error' not in r]
+    out.append(NL + '**7.4 Scenarios** (coin run, mixed gameplay, reels)' + NL)
+    out.append('| scenario | LUFS | peak dBFS | true peak dBTP | sfx voices | stolen | dropped | merged |')
+    out.append('|---|---|---|---|---|---|---|---|')
+    for r in sc:
+        i = info(r)
+        out.append(f"| {r['name']} | {r['lufs']:.1f} | {r['peak']:.1f} | {r['true_peak']:.1f} | {i.get('sfxVoices', '–')} | {i.get('stolen', '–')} | {i.get('dropped', '–')} | {i.get('merged', '–')} |")
+    return NL.join(out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=DEFAULT_OUT)
@@ -246,6 +288,7 @@ def main():
     ap.add_argument('--json', action='store_true', help='also print the rows as JSON')
     ap.add_argument('--no-loudness', action='store_true')
     ap.add_argument('--strict', action='store_true', help='exit 1 when a ceiling is violated')
+    ap.add_argument('--markdown', action='store_true', help='also print the §7 tables of AUDIO_2.3.md from the measurements')
     a = ap.parse_args()
     if a.list:
         for k, v in SCENARIOS.items():
@@ -282,6 +325,8 @@ def main():
         json.dump(rows, f, ensure_ascii=False, indent=1)
     bad = [r['name'] for r in rows if 'error' not in r and violations(r)] + [r['name'] for r in rows if 'error' in r]
     print(f'\n{len(rows)} renders, {len(bad)} with violations/failures' + (f': {bad}' if bad else '') + f' → {out}')
+    if a.markdown:
+        print('\n' + markdown(rows))
     if a.json:
         print(json.dumps(rows, ensure_ascii=False))
     if a.strict and bad:

@@ -36,7 +36,7 @@ true peak < −1 dBTP) is kept from 2.2.
 | **ride 5 مرزِ اولاد** | golden hour, heroic | golden, warm | horn / strings lead, arpeggios | 84–96 · 6/8, 4/4 | hoof + light davul | broad |
 | **ride 6 سپاهِ ارژنگ** | war camp | driving but not frantic | santur / horn, eighth-note ostinato | 120–132 · 2/4, 6/8 | hoof (fast) + davul + tombak | energetic |
 | **ride 7 غارِ دیو سپید** | dark cave | heavy, slow | tar / strings mid, choir pad, drone | 52–62 · 4/4, 6/8 | big drums sparse + slow hoof | dark, mid register for phone speakers |
-| **encounter ramp** (≈ 5 s before a trial) | approaching the enemy | tension layer over the ride | low strings swell, heartbeat timpani, noise riser | current meter | heartbeat | ride accompaniment thins |
+| **encounter ramp** (≈ 5 s before a trial) | approaching the enemy | tension layer over the ride (fades in 1.5 s, out when the trial starts) | low strings swell, heartbeat timpani, noise riser | current meter | heartbeat | the ride stays, the tension adds |
 | **boss — lion** (khan 1) | evading charges | low strings + big drums | low string ostinato, davul, timpani, braam | current meter ×1.06 | davul + timpani | heavy, steady |
 | **boss — thirst** (khan 2) | collecting water under pressure | sparse, dry, hot, wind | ney wail, wind swells, sparse davul, no brass | current meter | sparse davul | dry (little reverb), airy |
 | **boss — dragon** (khan 3) | countering fire | 7/8 low ostinato + brass | low bass ostinato, horn stabs, braam | current meter ×1.08 | tombak toms + davul | relentless |
@@ -44,7 +44,7 @@ true peak < −1 dBTP) is kept from 2.2.
 | **boss — olad** (khan 5) | dodging lassos | galloping 6/8 | hoof ×2, davul canter, horn calls, bass eighths | current meter ×1.06 | hoof + davul | driving gallop |
 | **boss — arjang** (khan 6) | evading soldiers | military davul + horn | davul march, tombak rolls, horn fanfares, timpani | current meter ×1.08 | davul + tombak + timpani | military |
 | **boss — div** (khan 7) | the White Div's cave | heavy timpani + dark choir | timpani every bar, choir pad, braam, low strings | current meter ×1.04 | timpani + big drums | monumental |
-| **boss phases** | each phase cleared | escalation | density (eighths → sixteenths), fills, timpani every bar, percussion +2 dB, tempo +3 % per phase | | | phase sting |
+| **boss phases** | each phase cleared | escalation | density (eighths → sixteenths in the last bar of each 4-bar group), more fills, timpani every bar, percussion +20 %, tempo +3 % per phase; the part adds energy, not loudness (its events are trimmed ×0.6 so a trial stays within 2 dB of the ride) | | | the `phase` sting (timpani + horn swell + riser) |
 | **victory / bossDown** | khan cleared, boss down | bright, in the maqam | santur run, horn chord, timpani (+ braam for bossDown) | free | timpani | short stinger |
 | **defeat** | failed trial / death | warm, never depressing: a soft descent that ends on the open fifth | santur, strings pad | free | none | short stinger |
 | **campaignComplete** | the Div defeated, journey over | longer afterglow | harp / celesta two-octave run, strings swell, horns | free | timpani | stinger |
@@ -57,18 +57,22 @@ percussion weight as in 2.2.
 
 ### 2.1 Fatigue rules (why it does not tire)
 
-- **Form**: sections of 8 bars drawn from a roadmap — A (full), A′ (octave up, lighter), B (the lead rests four
-  bars, the accompaniment answers), C (break: drums off, solo over the pad), D (interlude: no lead, harp /
-  celesta / santur only). The sequence is drawn per layer without a fixed cycle; a rest section (C or D) comes at
-  least every third section. Phrase material is generated, never looped (test: no 12-note sequence repeats
-  verbatim within 100 s).
-- **Rests**: the lead rests at phrase starts with probability 0.3–0.55 (ride) and whole bars in B/C/D sections.
+- **Form**: sections of 8 bars (4 bars when the bar is long: the slow khans, the menu, the codex) drawn from a
+  roadmap — A (full), A′ (octave up, lighter), B (the lead rests two bars while the accompaniment answers), C (break:
+  drums off, solo over the pad), D (interlude: the lead rests three bars; harp / celesta / santur over the hoof
+  canter). The sequence is drawn per layer without a fixed cycle; rests alternate C → D → C so a true drum break
+  comes at least every third section (≤ 90 s). Phrase material is generated, never looped (test: ≥ 60 % of the
+  8-note contours in a 3-minute ride are distinct). Measured over 3 minutes of ride: the lead sings in 75–95 % of
+  the bars, drums play in 74–83 %.
+- **Rests**: the lead rests at phrase starts with probability 0.2–0.55 (ride moods) and whole bars in B/C/D sections.
 - **Density**: no continuous sixteenth-note figures on the ride; arpeggio density is capped; the accompaniment
   thins in B/C/D. Percussion on the ride is soft (level ≈ 0.3) and sparse; the heavy patterns belong to the
   boss layer.
-- **Gallop**: the hoof layer plays a canter figure (weak-weak-STRONG) at a stride rate of 1.8–2.6 Hz; ride tempos
-  are chosen so that the eighth-note pulse stays within ≈ 2.4–3.3 Hz (compound metres) — the music and Rakhsh
-  agree on a pulse instead of competing. Only the war camp (ride 6) is deliberately faster.
+- **Gallop**: the hoof layer plays a canter figure (weak-weak-STRONG per four sixteenths) in every ride but the
+  desert walk; ride tempos keep the eighth-note pulse at ≈ 2.4–3.3 Hz on the riding khans (lion 72–84 bpm 6/8,
+  dragon 84–96, witch 84–96, Olad 84–96) so the music and Rakhsh agree on a pulse instead of competing; the
+  war camp (ride 6, 120–132 bpm 2/4) is deliberately faster, the desert (56–66) and the Div cave (52–62) are
+  slow landscapes.
 - **Transitions** are crossfades (1.8 s zones, 2.2 s scenes, 1.2 s boss), never cuts.
 
 ## 3. Mix specification
