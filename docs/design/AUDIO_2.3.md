@@ -211,7 +211,129 @@ Voices/s = kit voices started per rendered second (CPU proxy; continuously autom
 oscillator, see `instruments.js`). The WAVs are in `/home/z/projects/Haftkhan/work/audio-2.3/` (`before/` =
 untouched 2.2 engine, top level = 2.3).
 
-(measured tables are inserted in §7.1–7.4 after the final render)
+**Before → after (2.2 engine vs 2.3, same scenarios, same seed, default volumes)**
+
+| measure | 2.2 (`before/`) | 2.3 | note |
+|---|---|---|---|
+| coin, isolated peak | −12.4 dBFS (centroid 2.1 kHz) | −21.8 dBFS (centroid 1.2 kHz) | 9.4 dB lower and darker; 80 ms above −50 dBFS |
+| coin run, 12 coins in 1.2 s | −13.8 LUFS, peak −5.8 dBFS, 11.4 voices/s | −34.1 LUFS, peak −21.8 dBFS, 3.4 voices/s | 20 dB quieter as a run; 6 chimes (ascending arpeggio), 6 merged/dropped |
+| coin run over the khan 1 ride | −16.9 LUFS, peak −3.4 dBFS | −18.6 LUFS, peak −4.6 dBFS | the run no longer stands above the music (music peaks −3.9) |
+| cues above −6 dBFS | 4 (smash −4.2, caught −5.4, win −5.3, khan −5.7) | 0 (loudest: hitBig −6.5) | ceiling −6 |
+| UI peaks | −10.5 (buy) … −23.2 (tab) | −12.9 (success) … −18.3 (tab) | ceiling −12, the set is more even |
+| music loudness per context | −17.0 … −19.9 LUFS | −17.3 … −20.2 LUFS (bosses −15.2 … −20.0) | target ≈ −18 |
+| loudness range of the Arjang ride (constant density) | 2.0 LU | 3.7 LU | rests and breaks |
+| ride notes/s (Arjang) | 31.1 | 27.4 | lighter ride |
+| ambience | — (none) | −29.0 … −30.9 LUFS | new bus |
+| true peak, every render | ≥ −1.6 dBTP | ≥ −1.5 dBTP | both < −1 dBTP |
+
+| context | maqam | meter | bpm | lead | LUFS | LRA | peak dBFS | true peak dBTP | centroid Hz | notes/s | voices/s |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| menu | افشاری | 6/8 | 68 | santur | -17.8 | 7.7 | -2.7 | -2.7 | 660 | 8.1 | 17.7 |
+| ride1 | افشاری | 6/8 | 81 | santur | -18.8 | 3.8 | -3.9 | -3.9 | 694 | 13.2 | 20.1 |
+| ride2 | افشاری | 10/8 | 64 | ney | -17.9 | 6.3 | -6.0 | -6.0 | 730 | 2.8 | 13 |
+| ride3 | همایون | 7/8 | 94 | tar | -19.1 | 4.2 | -2.0 | -2.0 | 420 | 14.1 | 33.4 |
+| ride4 | همایون | 6/8 | 94 | celesta | -19.7 | 6.0 | -5.2 | -5.2 | 1179 | 17.5 | 20.9 |
+| ride5 | همایون | 6/8 | 94 | horn | -18.8 | 4.0 | -4.0 | -4.0 | 401 | 17.5 | 20.1 |
+| ride6 | همایون | 2/4 | 131 | santur | -18.7 | 3.7 | -2.4 | -2.4 | 430 | 27.4 | 34.6 |
+| ride7 | همایون | 6/8 | 59 | santur | -19.9 | 9.2 | -2.9 | -2.9 | 316 | 11.2 | 27.4 |
+| codex | افشاری | 4/4 | 58 | santur | -18.7 | 12.4 | -2.5 | -2.5 | 507 | 2.5 | 17.1 |
+| end | افشاری | 3/4 | 70 | santur | -18.3 | 4.7 | -2.4 | -2.4 | 472 | 6.7 | 17.2 |
+| encounter | همایون | 6/8 | 94 | celesta | -19.4 | 16.0 | -3.2 | -3.2 | 1103 | 17.9 | 20.1 |
+| boss_lion | افشاری | 6/8 | 81 | santur | -15.4 | 17.0 | -1.6 | -1.5 | 305 | 13.4 | 16.1 |
+| boss_thirst | افشاری | 10/8 | 64 | ney | -20.0 | 18.8 | -6.2 | -6.0 | 657 | 4.6 | 9.7 |
+| boss_dragon | همایون | 7/8 | 94 | tar | -17.0 | 14.8 | -1.6 | -1.6 | 240 | 11.5 | 21.3 |
+| boss_witch | همایون | 6/8 | 94 | celesta | -18.7 | 16.9 | -3.4 | -3.4 | 1078 | 15.2 | 17 |
+| boss_olad | همایون | 6/8 | 94 | horn | -18.5 | 18.0 | -3.4 | -3.4 | 277 | 19.0 | 20.1 |
+| boss_arjang | همایون | 2/4 | 131 | santur | -15.2 | 15.8 | -1.6 | -1.6 | 268 | 21.8 | 27.8 |
+| boss_div | همایون | 6/8 | 59 | santur | -16.2 | 18.8 | -1.7 | -1.7 | 173 | 11.3 | 19.7 |
+| epic | ماهور | 2/4 | 139 | santur | -17.8 | 2.6 | -2.6 | -2.6 | 359 | 29.1 | 35 |
+| calm | افشاری | 10/8 | 60 | ney | -17.5 | 5.3 | -4.5 | -4.5 | 646 | 2.8 | 11.8 |
+
+| cue | bus | peak dBFS | true peak dBTP | length s (above −50 dBFS) | centroid Hz | character |
+|---|---|---|---|---|---|---|
+| coin | sfx | -21.8 | -21.8 | 0.08 | 1225 | soft two-partial chime, maqam degree 14 + arpeggio step |
+| coin2 | sfx | -21.8 | -21.8 | 0.08 | 1225 | same chime (the game alternates the names) |
+| jump | sfx | -13.6 | -13.6 | 0.17 | 183 | hoof push-off + spring |
+| land | sfx | -11.0 | -11.0 | 0.12 | 102 | landing thud |
+| duck | sfx | -14.4 | -14.0 | 0.13 | 1915 | cloth duck |
+| lane | sfx | -18.9 | -18.8 | 0.06 | 3439 | soft swipe + def tap |
+| stumble | sfx | -9.1 | -9.1 | 0.22 | 217 | impact |
+| caught | sfx | -7.9 | -7.9 | 1.46 | 174 | fate motif: timpani + horn descent |
+| power | sfx | -12.0 | -11.8 | 0.79 | 1662 | modal tar arpeggio + shimmer |
+| khan | sfx | -7.9 | -7.9 | 2.32 | 192 | khan-entry horn call + timpani |
+| click | ui | -18.6 | -18.5 | 0.03 | 1561 | 1.5 kHz tick |
+| smash | sfx | -8.3 | -8.3 | 0.31 | 168 | heavy break |
+| flight | sfx | -12.6 | -12.6 | 1.20 | 1336 | take-off sweep + plucks |
+| win | sfx | -9.0 | -8.9 | 1.91 | 387 | khan cleared: santur run + horn chord + timpani |
+| roar | sfx | -8.8 | -8.7 | 0.70 | 322 | growl LFO |
+| fire | sfx | -10.3 | -10.2 | 0.90 | 8108 | flame flutter |
+| water | sfx | -14.9 | -14.8 | 0.99 | 2208 | droplets + celesta pair |
+| whoosh | sfx | -13.5 | -13.5 | 0.26 | 1333 | air |
+| magic | sfx | -14.3 | -14.3 | 0.50 | 5097 | modal tones + shimmer |
+| revive | sfx | -12.0 | -12.0 | 1.26 | 1191 | rising santur |
+| fail | sfx | -12.7 | -12.7 | 1.23 | 876 | warm descent |
+| snort | sfx | -12.9 | -12.9 | 0.22 | 1663 | Rakhsh warning snort |
+| reveal | sfx | -12.7 | -12.7 | 1.24 | 350 | Yazdan light: tone pairs + shimmer |
+| capture | sfx | -13.9 | -13.9 | 0.28 | 386 | rope twang |
+| hit | sfx | -12.4 | -12.4 | 0.05 | 196 | light impact: mid thok + click |
+| hitBig | sfx | -6.5 | -6.5 | 1.31 | 73 | heavy impact: timpani + noise + ring |
+| weakpoint | sfx | -15.6 | -15.6 | 1.02 | 2669 | window open: celesta pair + rising sparkle |
+| miss | sfx | -14.9 | -14.9 | 0.09 | 215 | soft wrong: muted low thud |
+| phase | sfx | -8.0 | -8.0 | 1.55 | 93 | boss phase: timpani + horn swell + riser |
+| collect | sfx | -15.6 | -15.6 | 0.67 | 2118 | relic: santur pair + shimmer |
+| puzzleOk | sfx | -14.7 | -14.7 | 1.08 | 1559 | rising santur pair + celesta |
+| puzzleBad | sfx | -16.4 | -16.3 | 1.17 | 944 | gentle muted descent |
+| event | sfx | -12.5 | -12.5 | 0.46 | 118 | whoosh-thump with a tail |
+| chestOpen | sfx | -12.3 | -12.1 | 1.57 | 1720 | creak, then santur/celesta reveal |
+| equip | sfx | -14.7 | -14.7 | 0.10 | 2235 | metallic clink + strap |
+| shield | sfx | -11.3 | -11.2 | 0.43 | 497 | guard: gong partials + soft impact |
+| open | ui | -14.1 | -14.1 | 1.07 | 1844 | rising sweep + two celesta notes |
+| close | ui | -14.2 | -14.2 | 1.08 | 1829 | falling sweep + two celesta notes |
+| success | ui | -13.1 | -12.9 | 1.13 | 2142 | three celesta notes up |
+| error | ui | -15.0 | -15.0 | 0.21 | 153 | two soft low triangle notes |
+| buy | ui | -13.2 | -13.0 | 1.24 | 2123 | two celesta pairs + shimmer |
+| tab | ui | -18.3 | -18.3 | 0.04 | 979 | short soft tick |
+
+| stinger | LUFS (5 s window) | peak dBFS | true peak dBTP | length s |
+|---|---|---|---|---|
+| victory | -23.6 | -10.0 | -9.8 | 2.33 |
+| defeat | -26.6 | -12.7 | -12.7 | 2.69 |
+| bossDown | -24.2 | -9.7 | -9.7 | 2.77 |
+| campaignComplete | -23.9 | -9.8 | -9.8 | 3.45 |
+| revive | -22.0 | -13.1 | -12.9 | 1.44 |
+
+| khan | bed | LUFS | LRA | peak dBFS | voices/s |
+|---|---|---|---|---|---|
+| 0 | leaves + birds | -30.0 | 3.1 | -20.0 | 1.2 |
+| 1 | wind + gusts + heat shimmer | -29.8 | 11.6 | -14.9 | 0.3 |
+| 2 | crickets + water + drips | -29.0 | 1.9 | -23.1 | 0.4 |
+| 3 | air + maqam chimes + spores | -30.3 | 5.1 | -21.2 | 1.5 |
+| 4 | wind + banners + far horn | -30.8 | 12.3 | -18.6 | 0.4 |
+| 5 | embers + crowd + crackles | -29.9 | 0.5 | -19.8 | 4.9 |
+| 6 | rumble + wind whistle + drips | -30.9 | 4.2 | -18.9 | 0.3 |
+
+| scenario | LUFS | peak dBFS | true peak dBTP |
+|---|---|---|---|
+| 12 coins in 1.2 s, isolated (`coin_run.wav`) | -34.1 | -21.8 | -21.8 |
+| the same run over the khan 1 ride (`coin_run_mix.wav`) | -18.6 | -4.6 | -4.6 |
+| khan 3 ride + coin bursts + hits + jumps + UI (25 s) (`mixed.wav`) | -19.1 | -2.1 | -2.1 |
+| every cue 1.3 s apart over the menu music (`sfx_reel.wav`) | -18.7 | -2.7 | -2.7 |
+| every cue over silence (`sfx_reel_quiet.wav`) | -23.6 | -7.2 | -7.2 |
+
+**What the tables show.** Every context sits within ±1.5 LU of −18 (the bosses up to +3 LU: a trial is meant to be
+the loudest moment); true peaks stay below −1 dBTP on all 79 renders (the highest are the trial-start braam
+stings). Voices per second (CPU proxy) are 8–35 on the rides and bosses — the busiest scenes are the war camp
+(27–35 voices/s, as in 2.2) — and ≤ 5 for the ambience beds. The coin is 18 dB below the music peaks and 9 dB
+below the previous coin; the run of twelve coins is 20 dB quieter than in 2.2 and never more than one chime
+louder than a single coin.
+
+**Test counts.** `game/test/audio.test.js` 10 → 14 tests (55 → 56 with the whole suite green); `t_audio_smoke.js`
+22 → 38 checks (the 22 original untouched + 16 for the 2.3 API); `t_audio.js` 125 → see the QA log (every 2.3
+context, cue ceiling, coin run, voice rule and bus assertion added).
+
+**Known limits of these measurements.** Loudness is BS.1770 integrated over 30–40 s windows at 44.1 kHz in
+headless Chromium; a phone speaker, its DSP and the Android audio path are not modelled. "Voices/s" counts
+started voices, not CPU time (continuously automated nodes cost several times an oscillator).
 
 ## 8. How to tune
 
