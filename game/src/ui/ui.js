@@ -7,6 +7,7 @@ import { ZONES, KHAN_ORD } from '../world/zones.js';
 import { ENCOUNTER_DEFS } from '../game/boss-rules.js';
 import { UPGRADES, upgradeCost, JOURNEY, DAILY_POOL, ACHIEVEMENTS, claimMission, claimDaily, DAILY_REWARDS, ensureMissions, khanState, KHAN_COUNT, DEATH_CAUSES } from '../game/progression.js';
 import { KHAN_CARDS, CHAR_CARDS, FACTS, BESTIARY, TREASURE, KHAN_MECHANICS } from './content.js';
+import { Codex } from './codex.js'; // شاهنامه‌نامه (2.3): presentation lives in codex.js + codex-content.js
 import { icon, BLESSING_ICON, RAKHSH_SKILL_ICON, UPGRADE_ICON, KHAN_ICON, CAUSE_ICON, NEXT_ICON, FEED_ICON } from './icons.js';
 import { HUD } from './hud.js';
 import { Notify } from './notify.js';
@@ -24,7 +25,8 @@ const SKINS = [
 ];
 const CHAR_ICON = ['helmet', 'horse', 'skull', 'feather', 'crown', 'lasso', 'spear'];
 const META_TITLE = { rakhsh: 'رخش', upgrades: 'رستم‌نامه', missions: 'مأموریت‌ها', codex: 'شاهنامه‌نامه', shop: 'فروشگاه', leaderboard: 'جدول امتیازها', settings: 'تنظیمات', account: 'حساب کاربری' };
-const CODEx_TABS = [['khans', 'هفت‌خان'], ['chars', 'داستان‌داران'], ['beasts', 'دشمن‌نامه'], ['treasure', 'گنجینه']];
+// The four `data-tab` keys the QA contract counts (t_e2e.js); titles and the reading sections live in codex-content.js.
+const CODEx_TABS = [['khans', 'هفت‌خان'], ['chars', 'پهلوانان و شخصیت‌ها'], ['beasts', 'موجودات اسطوره‌ای'], ['treasure', 'گنجینه']];
 
 export const UI = {
   el: {},
@@ -520,36 +522,10 @@ const META = {
     const g = this.game;
     body.querySelectorAll('[data-claim]').forEach((b) => this.tap(b, () => { const r = claimMission(d, b.dataset.claim, +b.dataset.idx); if (r) { g.store.save(); this.sfx('success'); this.toast('+' + n(r) + ' سکه', 'ok'); g.platform.event('mission_claim', { kind: b.dataset.claim }); this.openMeta('missions'); this.refreshMeta(); } }, 'success'));
   },
-  // ---- codex
-  codexTabs(tab) { return '<div class="tabs" role="tablist">' + CODEx_TABS.map(([k, t]) => '<button type="button" role="tab" class="' + (k === tab ? 'on' : '') + '" data-tab="' + k + '" aria-selected="' + (k === tab) + '">' + t + '</button>').join('') + '</div>'; },
-  renderCodex(d, tab) {
-    const body = this.el['meta-body'];
-    let html = this.codexTabs(tab);
-    if (tab === 'khans') html += '<div class="codex-grid">' + KHAN_CARDS.map((c, i) => { const un = d.codex[i]; return '<div class="codex-card' + (un ? '' : ' locked') + '" data-card="' + i + '" role="button" tabindex="0"><span class="cc-icon">' + icon(KHAN_ICON[i]) + '</span><span class="cc-kicker">' + c.title + '</span><span class="cc-name">' + (un ? c.name : 'قفل') + '</span><span class="cc-lore">' + (un ? c.summary.slice(0, 70) + '…' : 'برای گشودن، به این خان برس') + '</span>' + (un ? '<span class="cc-go">' + icon('chevron-left') + '</span>' : '') + '</div>'; }).join('') + '</div>';
-    else if (tab === 'chars') html += '<div class="list-stack">' + CHAR_CARDS.map((c, i) => '<div class="char-card"><div class="cc-icon">' + icon(CHAR_ICON[i] || 'user') + '</div><div><h3 class="h3">' + c.name + '</h3><p class="literary">' + c.text + '</p></div></div>').join('') + '</div>';
-    else if (tab === 'beasts') html += '<div class="bestiary-grid">' + Object.entries(BESTIARY).map(([k, b]) => { const un = !!d.bestiary[k]; return '<div class="beast' + (un ? '' : ' locked') + '"><div class="b-ico">' + icon(un ? b.icon : 'help') + '</div><div class="b-name">' + (un ? b.name : 'ناشناخته') + '</div>' + (un ? '<div class="b-khan">' + b.khan + '</div><div class="b-row">' + b.desc + '</div><div class="b-row"><b>الگوی حمله:</b> ' + b.attack + '</div><div class="b-row"><b>نقطهٔ ضعف:</b> ' + b.weakness + '</div>' : '<div class="b-row">با رسیدن به آزمونش آشکار می‌شود.</div>') + '</div>'; }).join('') + '</div>';
-    else html += '<div class="treasure-list">' + TREASURE.map((t) => { const own = d.treasure.includes(t.id); return '<div class="rel' + (own ? '' : ' locked') + '"><div class="r-ico">' + icon(own ? t.icon : 'lock') + '</div><div class="r-name">' + (own ? t.name : 'یادگارِ قفل‌شده') + '</div><div class="r-desc">' + (own ? t.desc : t.hint) + '</div></div>'; }).join('') + '</div>';
-    body.innerHTML = html;
-    body.querySelectorAll('[data-tab]').forEach((t) => this.tap(t, () => { this._codexTab = t.dataset.tab; this.renderCodex(d, t.dataset.tab); }));
-    if (tab === 'khans') body.querySelectorAll('[data-card]').forEach((el) => {
-      const open = () => { const i = +el.dataset.card; if (!d.codex[i]) return; this.sfx('open'); this.codexDetail(d, i); };
-      el.addEventListener('click', open);
-      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
-    });
-  },
-  codexDetail(d, i) {
-    const body = this.el['meta-body'], c = KHAN_CARDS[i];
-    body.innerHTML = '<button class="btn ghost" type="button" data-back>' + icon('back') + 'بازگشت به خان‌ها</button>' +
-      '<div class="codex-detail"><div class="cd-head"><div class="cc-icon">' + icon(KHAN_ICON[i]) + '</div><div><div class="cc-kicker">' + c.title + '</div><h2 class="h1">' + c.name + '</h2></div></div>' +
-      '<p class="literary">' + c.summary + '</p>' +
-      (c.verse ? '<div class="verse">' + c.verse + '</div>' + (c.verse2 ? '<div class="verse">' + c.verse2 + '</div>' : '') : '') +
-      '<div class="fact-row">' + icon('map') + '<span><b>صحنه:</b> ' + c.setting + '</span></div>' +
-      '<div class="fact-row">' + icon('alert') + '<span><b>خطرِ خان:</b> ' + c.hazard + '</span></div>' +
-      '<div class="fact-row">' + icon('zap') + '<span><b>مکانیک در بازی (اقتباس):</b> ' + KHAN_MECHANICS[i] + '</span></div>' +
-      '<p class="src">روایت برگرفته از شاهنامهٔ فردوسی — <a href="' + c.source + '" target="_blank" rel="noopener">متن در گنجور</a>. مکانیک‌های بازی اقتباس‌اند، نه متن شاهنامه.</p></div>';
-    body.scrollTop = 0;
-    this.tap(body.querySelector('[data-back]'), () => this.openMeta('codex'), 'close');
-  },
+  // ---- codex (delegates to codex.js; data in codex-content.js — docs/design/CODEX_2.3.fa.md)
+  codexTabs(tab) { return Codex.tabsHtml(tab); },
+  renderCodex(d, tab) { Codex.render(this, d, tab); },
+  codexDetail(d, i) { Codex.khan(this, d, i); },
   // ---- shop
   meta_shop(d) {
     const skins = '<div class="shop-grid">' + SKINS.map((s) => { const owned = d.skins.owned.includes(s.id), on = d.skins.active === s.id; return '<div class="shop-item' + (on ? ' owned' : '') + '"><div class="s-sw" style="--sw:' + s.sw + '">' + icon(owned ? 'check' : 'lock') + '</div><div class="s-name">' + s.name + '</div><div class="s-desc">' + s.desc + '</div><button class="btn sm ' + (on ? 'secondary' : 'primary') + '" type="button" data-skinbuy="' + s.id + '" ' + (on ? 'disabled' : '') + '>' + (on ? 'پوشیده' : owned ? 'بپوش' : icon('gem', 's') + n(s.price)) + '</button></div>'; }).join('') + '</div>';
