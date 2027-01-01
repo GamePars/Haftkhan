@@ -64,6 +64,12 @@ test('environmental events: every khan has at least one, plans are seeded, each 
       assert.ok(spawns2.length >= 1, kind + ' keeps spawning');
       for (const c of spawns2) { assert.ok(c.vz <= 2, kind + ' spawn rolls with the road'); assert.ok([0, 1, 2].includes(c.lane), kind + ' spawn lane'); }
     }
+    if (kind === 'firewhirl') { // the lane-crossing fire column rolls exactly with the traffic (the game spawns it only into a gap clear in every lane)
+      const ev3 = createEvent(kind, 9); const spawns3 = [];
+      for (let i = 0; i < 900; i++) for (const c of tickEvent(ev3, 1 / 60, () => 0.4)) if (c.cmd === 'spawn') spawns3.push(c);
+      assert.ok(spawns3.length >= 1, 'fire whirls keep spawning');
+      for (const c of spawns3) { assert.equal(c.vz, 0, 'a fire whirl never overtakes the traffic'); assert.ok(Math.abs(c.vx) > 0 && Math.abs(c.vx) <= 2, 'a fire whirl drifts across lanes slowly'); }
+    }
   }
 });
 

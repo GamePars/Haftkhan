@@ -141,7 +141,9 @@ export function tickEvent(ev, dt, rnd = Math.random) {
     // they never overtake regular traffic, so no lane ever asks for two jumps in a row. The lane rings ~1.4 s before contact.
     case 'rockslide': if (ev.next <= 0) { ev.next = 1.0; CMDS.push({ cmd: 'spawn', kind: 'boulder', lane: Math.floor(rnd() * 3), vz: 2 }); } break;
     case 'embers': if (ev.next <= 0) { ev.next = 1.1; CMDS.push({ cmd: 'spawn', kind: 'ember', lane: Math.floor(rnd() * 3), vz: 0 }); } break;
-    case 'firewhirl': if (ev.next <= 0) { ev.next = 9; CMDS.push({ cmd: 'spawn', kind: 'firewhirl', lane: ev.lane, vz: 3, vx: ev.dir * 1.6 }); } break;
+    // the fire column crosses lanes, so it rolls with the traffic (vz 0) and the game only spawns it into a gap that is
+    // clear in every lane (game.js roadClear): it can never close the open lane of a traffic row
+    case 'firewhirl': if (ev.next <= 0) { ev.next = 9; CMDS.push({ cmd: 'spawn', kind: 'firewhirl', lane: ev.lane, vz: 0, vx: ev.dir * 1.6 }); } break;
     case 'sandstorm': if (ev.next <= 0) { ev.next = 9; CMDS.push({ cmd: 'bonus', seconds: 0.4 }); } break;
     case 'spores': if (ev.next <= 0) { ev.next = 2.2; const lane = Math.floor(rnd() * 3); CMDS.push({ cmd: 'spawn', kind: 'ghost', lane, vz: 0 }); } break;
     case 'banners': if (ev.next <= 0) { ev.next = 9; CMDS.push({ cmd: 'gates', lane: ev.lane }); } break;

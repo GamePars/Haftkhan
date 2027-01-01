@@ -710,11 +710,17 @@ export class Game {
         else if (c.cmd === 'spawn') {
           // every event spawn takes a lane that is clear around its arrival (clearLane): an event never stacks a second
           // jump on top of regular traffic in the same lane
-          const lane = this.clearLane(c.lane, c.kind === 'firewhirl' ? -100 : c.kind === 'ember' ? -84 : -72);
-          if (lane < 0 && c.kind !== 'ghost') { this.envActive.next = Math.min(this.envActive.next, 0.3); continue; } // no clear lane yet: retry shortly
+          if (c.kind === 'firewhirl') {
+            // a fire column crosses lanes, so it needs a gap in *every* lane around its depth (it rolls with the traffic, so the
+            // picture at arrival is the picture now); without one the event waits — it never closes a traffic row's open lane
+            if (!this.roadClear(-100, 22)) { this.envActive.next = Math.min(this.envActive.next, 0.3); continue; }
+            const s = this.spawnObstacle('firewhirl', c.lane, -100, { zone, vz: 0, vx: c.vx }); if (s) s.soft = true;
+            continue;
+          }
+          const lane = this.clearLane(c.lane, c.kind === 'ember' ? -84 : -72);
+          if (lane < 0) { this.envActive.next = Math.min(this.envActive.next, 0.3); continue; } // no clear lane yet: retry shortly
           if (c.kind === 'boulder') { const s = this.spawnObstacle('boulder', lane, -72, { zone, vz: c.vz, bossAttack: false }); if (s) s.event = 'rock'; }
           else if (c.kind === 'ember') { const s = this.spawnObstacle('ember', lane, -84, { zone }); if (s) s.event = 'ember'; }
-          else if (c.kind === 'firewhirl') { const s = this.spawnObstacle('firewhirl', lane, -100, { zone, vz: c.vz }); if (s) { s.vx = c.vx; s.soft = true; } }
           else if (c.kind === 'ghost') this.spawnObstacle('ghost', lane, -72, { zone, ghostKind: 'full' });
         }
         else if (c.cmd === 'gates') this.spawnGates(c.lane);
@@ -802,10 +808,15 @@ export class Game {
    *  within `span` units of its arrival depth; then a lane without one. With every spawn rolling at road speed the picture at
    *  arrival is the picture now, so an event never demands two jumps in a row. */
   clearLane(preferred, z, span = 30) {
-    const busy = (l) => this.slots.some((s) => s.active && !s.ghost && !s.ignore && s.lane === l && s.z > z - span && s.z < z + span);
+    // a soft slot (fire column) counts in every lane: it crosses lanes, so nothing may spawn beside it either
+    const busy = (l) => this.slots.some((s) => s.active && !s.ghost && !s.ignore && (s.lane === l || s.soft) && s.z > z - span && s.z < z + span);
     if (!busy(preferred)) return preferred;
     const free = [0, 1, 2].filter((l) => !busy(l));
     return free.length ? free[Math.floor(this.random() * free.length)] : -1; // a full row nearby: the event waits (never stacks on traffic)
+  }
+  /** True when no obstacle sits within `span` units of depth `z` in any lane — the gap a lane-crossing event spawn needs. */
+  roadClear(z, span = 22) {
+    return !this.slots.some((s) => s.active && !s.ghost && !s.ignore && Math.abs(s.z - z) < span);
   }
   onEvent(ev) {
     if (!this.side) return;
@@ -1148,7 +1159,7 @@ export class Game {
       s.group.clear();
     }
     s.active = false; if (s.group) s.group.visible = false;
-    s.ownMaterials = false; s.ghost = false; s.timed = null; s.struck = false; s.soft = false; s.event = null; s.warned = false; s.dive = false; s.spear = false; s.duel = false; s.feint = null; s.shift = null; s.second = false; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null;
+    s.ownMaterials = false; s.ghost = false; s.timed = null; s.struck = false; s.soft = false; s.event = null; s.warned = false; s.dive = false; s.spear = false; s.duel = false; s.feint = null; s.shift = null; s.second = false; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null; s.vx = 0; s.gate = false; // vx too: a pool slot that carried a fire whirl must not hand its drift to the next obstacle
   }
 
   moveStuff(dt) {
@@ -1343,7 +1354,9 @@ export class Game {
       this.audio.play('collect'); this.softNote('مشعل روشن شد'); this.platform.event('torch', { n: this.torchesLit }); return;
     }
     if (type === 'shade') { // سایهٔ سرو (khan 2): Rakhsh cools under the cypress
-      this.director?.onShade?.(this, this.boss); this.audio.play('water'); this.platform.event('shade', { zone: 1 }); return;
+      // the thirst director owns the cooling; a shade can outlive its trial (picked up after the fight, boss = null) — then it simply cools
+      if (this.boss) this.director?.onShade?.(this, this.boss); else if (this.thirstActive) this.thirst = Math.max(0, this.thirst - 10);
+      this.audio.play('water'); this.platform.event('shade', { zone: 1 }); return;
     }
     if (type === 'feather') { this.fly = Math.max(this.fly, 0) + upgradeValue(this.store.data, 'feather'); this.descending = false; this.duckT = 0; this.audio.play('flight'); this.coachDone(); this.run.feathers++; this.platform.event('powerup', { type }); this.spawnSkyTrail(); }
     else if (type === 'mace') { this.invT = upgradeValue(this.store.data, 'mace'); this.audio.play('power'); this.platform.event('powerup', { type }); }
@@ -1409,7 +1422,7 @@ export class Game {
     else { const b = buildObstacle(k, zone, len, Math.floor(this.random() * 2)); group.add(b.group); u = b.u; }
     this.clearSlot(s);
     s.group.add(group); s.group.visible = true; s.group.position.set(LANES[lane], 0, z);
-    Object.assign(s, { active: true, kind: k, lane, x: LANES[lane], z, len: u.len, halfW: u.halfW, height: u.height || 0, bottom: u.bottom || 0, tick: u.tick || null, legs, vz, ignore: false, ghost, ownMaterials: ghost, timed: o.timed || null, timedTrigger: o.timed ? (o.timed === 'finale' ? -17 : -15) : 0, timedPrompted: false, crossed: false, zone, bossAttack: !!o.bossAttack, challengeEvent: o.challengeEvent || null, wave: o.wave || 0, hitPlayer: false, marker: null, revealT: 0, dive: kind === 'dive', spear: kind === 'spear', duel: !!o.duel, feint: null, shift: null, second: !!o.second });
+    Object.assign(s, { active: true, kind: k, lane, x: LANES[lane], z, len: u.len, halfW: u.halfW, height: u.height || 0, bottom: u.bottom || 0, tick: u.tick || null, legs, vz, vx: o.vx || 0, gate: false, ignore: false, ghost, ownMaterials: ghost, timed: o.timed || null, timedTrigger: o.timed ? (o.timed === 'finale' ? -17 : -15) : 0, timedPrompted: false, crossed: false, zone, bossAttack: !!o.bossAttack, challengeEvent: o.challengeEvent || null, wave: o.wave || 0, hitPlayer: false, marker: null, revealT: 0, dive: kind === 'dive', spear: kind === 'spear', duel: !!o.duel, feint: null, shift: null, second: !!o.second });
     return s;
   }
   buildFinale(g) {

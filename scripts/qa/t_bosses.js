@@ -20,7 +20,8 @@
     const ttc = (o) => (-o.z - o.len / 2 - 0.75) / Math.max(1, G.speed + (o.vz || 0));
     if (G.boss?.zone === 3) { const reals = solid.filter((s) => s.challengeEvent === 'real_obstacle' && s.z > -44 && s.z < 0); if (reals.some((r) => r.lane === G.lane)) { const adj = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2); const safe = adj.filter((l) => !reals.some((r) => r.lane === l)); const t = (safe.length ? safe : adj)[0]; if (t < G.lane) G.left(); else G.right(); } if (G.boss.extra.revealCd <= 0 && reals.length) G.tap(); return; }
     const rows = [];
-    for (const s of solid) if (s.kind === 'full' && s.z > -200 && s.z < 6) { let r = rows.find((q) => Math.abs(q.z - s.z) < 6); if (!r) { r = { z: s.z, len: s.len, blocked: [false, false, false] }; rows.push(r); } r.blocked[s.lane] = true; r.z = Math.max(r.z, s.z); r.len = Math.max(r.len, s.len); }
+    // a soft fire column only stumbles: preferred around (softLanes), never a wall
+    for (const s of solid) if (s.kind === 'full' && !s.soft && s.z > -200 && s.z < 6) { let r = rows.find((q) => Math.abs(q.z - s.z) < 6); if (!r) { r = { z: s.z, len: s.len, blocked: [false, false, false] }; rows.push(r); } r.blocked[s.lane] = true; r.z = Math.max(r.z, s.z); r.len = Math.max(r.len, s.len); }
     rows.sort((a, b) => b.z - a.z);
     const rowTtc = (r) => (-r.z - r.len / 2 - 0.75) / Math.max(1, G.speed);
     const live = rows.filter((r) => rowTtc(r) > -(r.len + 1.5) / Math.max(1, G.speed));

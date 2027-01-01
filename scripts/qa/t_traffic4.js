@@ -20,7 +20,7 @@
       const ttc = (o) => (-o.z - o.len / 2 - 0.75) / Math.max(1, G.speed + (o.vz || 0));
       { if (softLanes.includes(G.lane) && !solid.some((q) => q.kind === 'full' && q.z > -60 && q.z < 6)) { const alt = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2 && !softLanes.includes(l) && !solid.some((q) => (q.kind === 'full' || q.soft) && q.lane === l && q.z > -45 && q.z < 3)); if (alt.length) { if (alt[0] < G.lane) G.left(); else G.right(); continue; } } } // leave a fire whirl's lane when the road ahead has no hard row
       const rows = [];
-      for (const s of solid) if (s.kind === 'full' && s.z > -200 && s.z < 6) {
+      for (const s of solid) if (s.kind === 'full' && !s.soft && s.z > -200 && s.z < 6) { // a soft fire column only stumbles: preferred around (softLanes), never a wall
         let r = rows.find((q) => Math.abs(q.z - s.z) < 6);
         if (!r) { r = { z: s.z, len: s.len, blocked: [false, false, false] }; rows.push(r); }
         r.blocked[s.lane] = true; r.z = Math.max(r.z, s.z); r.len = Math.max(r.len, s.len);
