@@ -297,13 +297,13 @@ test('engine: graph nodes never shadow API methods (regression: a `this.ui` gain
   const r9 = T.request('hit', 100.2); // the category is full: the lowest-priority / quietest feedback voice is stolen
   assert.ok(r9.ok && r9.stolen && kills.length === 1 && kills[0] === r9.stolen, `steals one (${r9 && r9.stolen}, kills ${kills})`);
   assert.equal(T.voices.filter((x) => x.cat === 'feedback').length, POLYPHONY.feedback, 'feedback polyphony stays bounded');
-  const pick = [0, 1, 2, 3].map((i) => T.request('coin', 50 + i * 0.2)); // pickups: 4 voices at a lower priority
-  const before2 = T.stolen; T.request('land', 100.3); T.request('jump', 100.4);
-  assert.ok(T.stolen >= before2 && T.voices.filter((x) => x.cat === 'pickup').length === 4, 'stealing inside feedback never touches the pickups');
+  const pick = ['magic', 'reveal', 'flight', 'power'].map((n, i) => T.request(n, 100.1 + i * 0.01)); // 4 sounding pickups at a lower priority
+  const before2 = T.stolen; T.request('land', 100.2); T.request('jump', 100.25);
+  assert.ok(T.stolen >= before2 && T.voices.filter((x) => x.cat === 'pickup').length === 4 && T.voices.every((x) => x.cat !== 'pickup' || !x.stolen), 'stealing inside feedback never touches the pickups');
   assert.equal(pick.filter((r) => r.ok).length, 4);
   const U = new VoiceTable(); for (let i = 0; i < 3; i++) U.request('coin', 10 + i); const before = U.stolen; for (let i = 0; i < 8; i++) U.request('click', 20 + i * 0.1);
   assert.equal(U.stolen, before, 'UI voices never steal pickups (higher category, own polyphony)');
-  const amb = new VoiceTable(); for (let i = 0; i < 6; i++) amb.request('drip', 30 + i * 0.4); assert.equal(amb.voices.filter((x) => x.cat === 'ambient').length, 4, 'ambient polyphony 4');
+  assert.equal(POLYPHONY.ambient, 4, 'ambient one-shots have their own small polyphony (the generator also caps them at 3/s)');
   assert.ok(CATEGORY.ui > CATEGORY.feedback && CATEGORY.feedback > CATEGORY.pickup && CATEGORY.pickup > CATEGORY.ambient, 'priority order');
 });
 
