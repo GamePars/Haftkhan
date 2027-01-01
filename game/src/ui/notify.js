@@ -72,7 +72,7 @@ export const Notify = {
     this.paused = false;
   },
 
-  reset() { if (!this.q) return; Q.clearQueue(this.q); this.hideBanner(); this.coachT = 0; this['_nb-coach'].classList.remove('on'); this.clearPrompt(); for (let i = 0; i < 3; i++) { this.markerOn[i] = false; this.markers[i].visible = false; } this['_nb-msg'].classList.remove('on'); },
+  reset() { if (!this.q) return; Q.clearQueue(this.q); this.hideBanner(); this.coachT = 0; this['_nb-coach'].classList.remove('on'); this['_nb-prompt'].classList.remove('miss'); this.clearPrompt(); for (let i = 0; i < 3; i++) { this.markerOn[i] = false; this.markers[i].visible = false; } this['_nb-msg'].classList.remove('on'); },
 
   setPaused(p) { this.paused = p; this.root.classList.toggle('paused', p); },
 
@@ -162,7 +162,13 @@ export const Notify = {
     this.promptOn = true; this.promptT = secs; this.promptTotal = secs; this.setRing(1);
   },
   promptTime(left) { if (!this.promptOn) return; this.promptT = Math.max(0, left); },
-  clearPrompt() { if (!this.promptOn) return; this.promptOn = false; this['_nb-prompt'].classList.remove('on'); },
+  clearPrompt() { if (!this.promptOn) return; this.promptOn = false; const p = this['_nb-prompt']; p.classList.remove('on'); p.classList.remove('miss'); },
+  /** the window expired unused: the ring closes, turns red and fades — a visible miss (feel.js) */
+  promptMiss() {
+    if (!this.promptOn) return; this.promptOn = false;
+    const p = this['_nb-prompt']; this.setRing(0); p.classList.add('miss');
+    clearTimeout(this._missTimer); this._missTimer = setTimeout(() => { p.classList.remove('miss'); }, 480);
+  },
   setRing(f) {
     const c = this['_nb-prompt'].querySelector('.pg'); const L = 2 * Math.PI * 44;
     c.style.strokeDasharray = L.toFixed(1); c.style.strokeDashoffset = (L * (1 - clamp(f, 0, 1))).toFixed(1);

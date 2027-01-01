@@ -11,8 +11,9 @@ import { toon, geo, sprite, mesh } from '../gfx/materials.js';
 import { Spawner, LANES, SPAWN_Z, predictedHeroY } from './spawner.js';
 import { upgradeValue, applyRunMetrics, checkAchievements, khanLabel, recordRunCompletion, claimRunFinalization, UPGRADES, applyCampaignResult, deathCause, suggestNext } from './progression.js';
 import { COMBO_WINDOW_SECONDS, createComboState, registerComboAction, tickCombo, rollBlessingOffer, createSeededRandom, getBlessing, getRakhshSkill, combineEffects, addBondXp } from './run-systems.js';
-import { createEncounter, tickEncounter, progressEncounter, openWindow, consumeWindow, ENCOUNTER_DEFS } from './boss-rules.js';
+import { createEncounter, tickEncounter, progressEncounter, openWindow, consumeWindow, ENCOUNTER_DEFS, bossHp } from './boss-rules.js';
 import { directorFor } from './encounters.js';
+import { createFeel, startChain, tickChain, tickFeel, cancelChain, gradeTiming, gradeLabel, gradePoints, windupK, strikeK, shakeFor, FEEL } from './feel.js';
 import { clamp, faNum } from '../core/util.js';
 import { Store, SAVE_VERSION } from '../core/storage.js';
 import { AudioEngine } from '../core/audio.js';
@@ -25,7 +26,7 @@ import { APP_VERSION } from '../config.js';
 const HERO_HALF_W = 0.5, HERO_HALF_D = 0.75;
 const JUMP_V = 10.6, G_UP = 26, G_DOWN = 34;
 const FLY_Y = 5.5, DESCENT = 1.4;
-const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _m = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _m = new THREE.Matrix4(), _zero = new THREE.Vector3(0, 0, 0);
 const CAUSE_BY_ZONE = ['lion', 'thirst', 'dragon', 'witch', 'olad', 'arjang', 'div'];
 const BESTIARY_BY_ZONE = ['lion', 'mirage', 'dragon', 'witch', 'olad', 'arjang', 'div'];
 
@@ -86,6 +87,7 @@ export class Game {
     // boss actors (lazy)
     this.actors = {};
     this.actor = (k) => { if (!this.actors[k]) { this.actors[k] = { lion: buildLion, dragon: buildDragon, witch: buildWitch, olad: buildOlad, arjang: buildArjang }[k](); this.actors[k].group.visible = false; this.scene.add(this.actors[k].group); } return this.actors[k]; };
+    this.buildFx();
 
     this.spawner = new Spawner();
     this.state = 'menu';
@@ -133,6 +135,11 @@ export class Game {
     this.khan = -1; this.zoneDist = 0; this.lap = 0; this.deathCause = 'obstacle'; this.summary = null;
     this.reactT = 0; this.reactKind = ''; this.ropeT = 0; this.hintT = 0;
     this.slowT = 0; this.coachKind = ''; this.bossBarDelay = 0; this.camDip = 0; this.camRoll = 0; Notify.reset();
+    this.feel = createFeel(this.reducedMotion); this.chainTarget = null; this.chainOnImpact = null; this.chainOffset.set(0, 0, 0); this.chainColor = '#ffe9a8';
+    this.winDur = {}; this.finisher = null; this._act = this._act || { kind: '', w: 0, s: 0 }; this.lastPhaseIndex = 0; this.gradeCounts = { perfect: 0, good: 0, late: 0, miss: 0 };
+    for (const b of this.fx.bolts) { b.active = false; b.group.visible = false; } for (const r of this.fx.rings) { r.active = false; r.mesh.visible = false; } for (const f of this.fx.flashes) { f.active = false; f.sprite.visible = false; }
+    for (const k in this.actors) { const a = this.actors[k]; a.hitT = 0; if (a.weak) a.weak.visible = false; }
+    HUD.popupClear?.();
     for (const s of this.slots) { this.clearSlot(s); }
     for (const c of this.coins) c.active = false;
     for (const w of this.waters) w.active = false;
@@ -366,12 +373,15 @@ export class Game {
       this.moveStuff(dt);
     } else if (this.state === 'dying' || this.state === 'reviving') this.updateDying(dt);
     else if (this.state === 'victory') this.updateVictory(dt);
+    this.updateFx(dt);
     this.animateActors(dt);
     this.updateCamera(dt);
   }
 
-  updateRunning(dt) {
+  updateRunning(dtReal) {
+    const dt = dtReal * tickFeel(this.feel, dtReal, this.reducedMotion); // hit-stop (feel.js): the world slows for ~75 ms after an impact
     this.runT += dt;
+    this.updateChain(dtReal);
     tickCombo(this.combo, dt); HUD.combo(this.combo, COMBO_WINDOW_SECONDS + this.comboWindowBonus);
     this.hintsT -= dt; if (this.hintsT < 0) HUD.hintsFade(true);
     const inTrial = !!this.boss;
@@ -568,7 +578,7 @@ export class Game {
     b.next -= dt; // every director counts down on b.next; the countdown lives here so none can forget it
     this.director.update(this, b, dt);
     // a timed window that silently expired closes its prompt
-    if (this.windowPrompt) { if (b.windows[this.windowPrompt] > 0) Notify.promptTime(b.windows[this.windowPrompt]); else this.hideWindowPrompt(); }
+    if (this.windowPrompt) { if (b.windows[this.windowPrompt] > 0) Notify.promptTime(b.windows[this.windowPrompt]); else this.hideWindowPrompt(true); }
     if (b.zone === 3) HUD.ability({ frac: 1 - Math.max(0, b.extra.revealCd || 0) / 4, ready: !(b.extra.revealCd > 0), name: 'نامِ یزدان' });
     if (this.bossBarDelay > 0) { this.bossBarDelay -= dt; HUD.bossBar(null); } else HUD.bossBar(b);
   }
@@ -616,13 +626,146 @@ export class Game {
   }
 
   toast(text) { return Notify.push({ kind: 'info', text }); }
-  showWindowPrompt(kind) { this.windowPrompt = kind; Notify.prompt(kind, this.boss?.windows[kind] || 1.15, { counter: 'اکنون بزن!', finale: 'ضربهٔ نهایی!', aid: 'یاری رخش!', capture: 'کمند!' }[kind] || 'اکنون!'); }
-  hideWindowPrompt() { if (!this.windowPrompt) return; this.windowPrompt = null; Notify.clearPrompt(); }
+  showWindowPrompt(kind) {
+    this.windowPrompt = kind; const secs = this.boss?.windows[kind] || 1.15; this.winDur[kind] = secs;
+    Notify.prompt(kind, secs, { counter: 'اکنون بزن!', finale: 'ضربهٔ نهایی!', aid: 'یاری رخش!', capture: 'کمند!' }[kind] || 'اکنون!');
+  }
+  /** `miss`: the window expired unused — the ring closes red, a short miss cue, and the reason is shown */
+  hideWindowPrompt(miss = false) {
+    if (!this.windowPrompt) return;
+    const kind = this.windowPrompt; this.windowPrompt = null;
+    if (miss) { Notify.promptMiss(); this.audio.play('miss'); this.gradeCounts.miss++; this.platform.event('timing_grade', { grade: 'miss', kind, zone: this.boss?.zone ?? this.khan }); Notify.danger(kind === 'aid' ? 'دیر شد! شیر به رخش جست' : kind === 'capture' ? 'دیر شد! اولاد از کمند گریخت' : kind === 'finale' ? 'دیر شد! گرز از دست رفت' : 'دیر شد! پنجرهٔ ضربه بسته شد', 'alert'); }
+    else Notify.clearPrompt();
+  }
   rakhshReact(kind) { this.reactKind = kind; this.reactT = kind === 'rear' ? 0.7 : 0.55; if (kind === 'warn') this.audio.play('snort'); }
+
+  // ------------------------------------------------------------------ action chain (feel.js)
+  /** pooled bolt / ring / flash meshes for the action chain; built once, reused every run */
+  buildFx() {
+    this.fx = { bolts: [], rings: [], flashes: [] };
+    this.chainOffset = new THREE.Vector3(); this._hand = new THREE.Vector3(); this._tgt = new THREE.Vector3(); this._tmp = new THREE.Vector3();
+    const coreMat = toon('#fff1b0', { em: '#ffb300', ei: 1.5, hard: true });
+    for (let i = 0; i < 3; i++) {
+      const g = new THREE.Group(); g.visible = false;
+      const glow = sprite('#ffd873', 1.7, 0.85); g.add(glow);
+      const core = new THREE.Mesh(geo('oct', 0.24), coreMat); core.castShadow = false; g.add(core);
+      const trail = []; for (let k = 0; k < 5; k++) { const s = sprite('#ffb347', 0.95 - k * 0.13, 0.6 - k * 0.09); g.add(s); trail.push(s); }
+      this.scene.add(g);
+      this.fx.bolts.push({ group: g, glow, core, trail, active: false, t: 0, dur: FEEL.FLIGHT, from: new THREE.Vector3(), to: new THREE.Vector3(), target: null, offset: new THREE.Vector3(), prev: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] });
+    }
+    const ringGeo = geo('tor', 1, 0.05, 6, 36);
+    for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; m.castShadow = false; this.scene.add(m); this.fx.rings.push({ mesh: m, active: false, t: 0, dur: 0.4, size: 3 }); }
+    for (let i = 0; i < 5; i++) { const s = sprite('#fff8e7', 2, 0); s.visible = false; this.scene.add(s); this.fx.flashes.push({ sprite: s, active: false, t: 0, dur: 0.22, size: 4 }); }
+  }
+  /**
+   * Launch the action chain: Rostam winds up → a bolt (or Rakhsh) travels to the target → impact → progress.
+   * kind: 'mace' | 'bolt' | 'lasso' | 'dagger' | 'light' | 'rear'. target: Object3D (tracked) or null (the hero itself);
+   * onImpact() runs on the impact frame (progress, rewards). The grade shapes the score, the shake and the popup.
+   */
+  launchChain(kind, { grade = 'good', target = null, offset = null, color = '#ffe9a8', big = false, onImpact = null, meta = null, flight } = {}) {
+    const c = startChain(this.feel, kind, { grade, big, meta, flight });
+    this.chainTarget = target; this.chainOnImpact = onImpact; this.chainColor = color;
+    this.chainOffset.copy(offset || _zero);
+    this.audio.play(kind === 'lasso' ? 'whoosh' : kind === 'light' ? 'magic' : 'whoosh');
+    this.platform.event('timing_grade', { grade, kind, zone: this.boss?.zone ?? this.khan });
+    this.gradeCounts[grade] = (this.gradeCounts[grade] || 0) + 1;
+    return c;
+  }
+  /** the tap's grade for a live window: how much of the window had elapsed when the player tapped */
+  gradeFor(kind) {
+    const b = this.boss; const w = this.winDur[kind] || 1.15; const left = b ? b.windows[kind] : 0;
+    return gradeTiming(Math.max(0, w - left), w, 1 + (this.effects.perfectBonus || 0));
+  }
+  updateChain(dt) {
+    const ev = tickChain(this.feel, dt);
+    if (ev.launched) this.onChainLaunch(ev.chain);
+    if (ev.impacted) this.onChainImpact(ev.chain);
+  }
+  handPos(out) { this.hero.group.updateMatrixWorld(true); this.hero.armR.hand.getWorldPosition(out); return out; }
+  onChainLaunch(c) {
+    if (c.kind === 'rear') { this.rakhshReact('rear'); return; }
+    const hand = this.handPos(this._hand);
+    if (c.kind === 'light') { this.spawnRing(hand, '#c77dff', 8, 0.6); this.spawnFlash(hand, '#e6d6ff', 5); return; }
+    const b = this.fx.bolts.find((x) => !x.active) || this.fx.bolts[0];
+    b.active = true; b.t = 0; b.dur = c.flight; b.target = this.chainTarget; b.offset.copy(this.chainOffset); b.kind = c.kind;
+    b.from.copy(hand); for (const p of b.prev) p.copy(hand);
+    b.group.visible = true; b.group.position.copy(hand);
+    const col = c.kind === 'lasso' ? '#e0b05a' : c.kind === 'dagger' ? '#dfe8ff' : this.chainColor;
+    b.glow.material.color.set(col); b.core.material = c.kind === 'lasso' ? this._ropeMat || (this._ropeMat = toon('#d9c9a0', { hard: true, em: '#8a6a30', ei: 0.4 })) : this._boltMat || (this._boltMat = toon('#fff1b0', { em: '#ffb300', ei: 1.5, hard: true }));
+    for (const s of b.trail) s.material.color.set(col);
+    this.targetPos(b.to); b.group.scale.setScalar(c.kind === 'lasso' ? 1.3 : 1);
+  }
+  targetPos(out) {
+    const t = this.chainTarget;
+    if (t && t.getWorldPosition) { t.getWorldPosition(out); out.add(this.chainOffset); } else out.set(this.x, 1.6, -4).add(this.chainOffset);
+    return out;
+  }
+  onChainImpact(c) {
+    const p = this.targetPos(this._tgt);
+    this.impactAt(p, c.big, c.color || this.chainColor);
+    const a = this.chainActor(); if (a) this.flinch(a, c.big);
+    HUD.popup({ pos: p, camera: this.camera, vw: this.vw, vh: this.vh, text: '−' + faNum(1), tone: 'damage' });
+    HUD.popup({ pos: p, camera: this.camera, vw: this.vw, vh: this.vh, text: gradeLabel(c.grade), tone: c.grade === 'perfect' ? 'perfect' : c.grade === 'late' ? 'late' : 'good', dy: 34 });
+    if (c.grade !== 'miss') this.bonus += gradePoints(c.grade);
+    if (c.grade === 'perfect') this.actions.perfects++;
+    this.shake = Math.max(this.shake, this.reducedMotion ? 0 : shakeFor(c.grade, c.big));
+    this.platform.haptic(c.big ? 28 : 18);
+    this.audio.play(c.big ? 'hitBig' : 'hit'); if (c.grade === 'perfect') this.audio.play('weakpoint');
+    const fn = this.chainOnImpact; this.chainOnImpact = null; if (fn) fn(c);
+  }
+  chainActor() { const z = this.boss?.zone ?? this.finisher?.zone; const k = ['lion', null, 'dragon', 'witch', 'olad', 'arjang', null][z]; return k ? this.actors[k] : (z === 6 ? this.div : null); }
+  /** impact: shards + flash + expanding ring at a world position */
+  impactAt(p, big, color = '#ffe9a8') {
+    _v.copy(p); this.world.burst(_v, big ? 34 : 24, color);
+    this.spawnFlash(p, color, big ? 6 : 4); this.spawnRing(p, color, big ? 4.5 : 3, big ? 0.5 : 0.38);
+    if (!this.store.data.settings.lowFlash) Notify.flash();
+  }
+  spawnRing(p, color, size, dur) { const r = this.fx.rings.find((x) => !x.active) || this.fx.rings[0]; r.active = true; r.t = 0; r.dur = dur; r.size = size; r.mesh.position.copy(p); r.mesh.material.color.set(color); r.mesh.visible = true; }
+  spawnFlash(p, color, size) { const f = this.fx.flashes.find((x) => !x.active) || this.fx.flashes[0]; f.active = true; f.t = 0; f.size = size; f.sprite.position.copy(p); f.sprite.material.color.set(color); f.sprite.visible = true; }
+  /** enemy reaction: shake + knock-back on the model root (eased back), weak point flares */
+  flinch(a, big = false) {
+    a.hitT = big ? 0.55 : 0.4; a.hitMax = a.hitT;
+    if (a.weak) { a.weakFlare = 1; }
+  }
+  updateFlinch(a, dt) {
+    const node = a.root || a.group;
+    if (a.hitT > 0) {
+      a.hitT = Math.max(0, a.hitT - dt); const k = a.hitT / (a.hitMax || 0.4);
+      node.rotation.z += Math.sin(a.hitT * 46) * 0.14 * k; node.position.z += 0.6 * k * k;
+      if (a.weakFlare > 0) { a.weakFlare = Math.max(0, a.weakFlare - dt * 2.2); }
+    } else if (a.weakFlare > 0) a.weakFlare = Math.max(0, a.weakFlare - dt * 2.2);
+  }
+  updateFx(dt) {
+    for (const b of this.fx.bolts) {
+      if (!b.active) continue;
+      b.t += dt; const k = Math.min(1, b.t / b.dur);
+      if (b.target) this.targetPos(b.to);
+      _v.lerpVectors(b.from, b.to, k); _v.y += Math.sin(k * Math.PI) * 0.6; // a slight arc
+      b.group.position.copy(_v);
+      b.glow.material.opacity = 0.85 * (1 - k * 0.3);
+      b.core.rotation.x += dt * 14; b.core.rotation.y += dt * 9;
+      // trail: each sprite lags one step behind (positions shifted every frame; no allocations)
+      for (let i = b.prev.length - 1; i > 0; i--) b.prev[i].copy(b.prev[i - 1]); b.prev[0].copy(_v);
+      for (let i = 0; i < b.trail.length; i++) { const s = b.trail[i], q = b.prev[i]; s.position.set(q.x - _v.x, q.y - _v.y, q.z - _v.z); s.material.opacity = (0.55 - i * 0.09) * (1 - k * 0.5); }
+      if (k >= 1) { b.active = false; b.group.visible = false; }
+    }
+    for (const r of this.fx.rings) { if (!r.active) continue; r.t += dt; const k = r.t / r.dur; if (k >= 1) { r.active = false; r.mesh.visible = false; continue; } const e = 1 - Math.pow(1 - k, 2); r.mesh.scale.setScalar(0.4 + e * r.size); r.mesh.material.opacity = 0.9 * (1 - k); }
+    for (const f of this.fx.flashes) { if (!f.active) continue; f.t += dt; const k = f.t / f.dur; if (k >= 1) { f.active = false; f.sprite.visible = false; continue; } f.sprite.scale.setScalar(f.size * (0.5 + k * 0.8)); f.sprite.material.opacity = 0.95 * (1 - k); }
+    // weak-point markers pulse while visible
+    for (const k in this.actors) { const a = this.actors[k]; if (!a.weak || !a.weak.visible) continue; const s = a.weak.userData.size * (1 + Math.sin(this.t * 9) * 0.14) + (a.weakFlare || 0) * 1.2; a.weak.scale.set(s, s, 1); a.weak.material.opacity = 0.65 + Math.sin(this.t * 9) * 0.2 + (a.weakFlare || 0) * 0.3; }
+  }
+  /** weak-point marker on a boss rig bone (created on first use; shown by the directors while a window is live) */
+  weak(kind, bone, x, y, z, color = '#ffd34d', size = 1.6) {
+    const a = this.actors[kind] || this.actor(kind);
+    if (!a.weak) { a.weak = sprite(color, size, 0.8); a.weak.userData.size = size; const n = bone && a.rig?.node ? (a.rig.has(bone) ? a.rig.node(bone) : a.group) : a.group; n.add(a.weak); }
+    a.weak.position.set(x, y, z); a.weak.material.color.set(color); return a.weak;
+  }
+  weakOn(kind, on) { const a = this.actors[kind]; if (a && a.weak) a.weak.visible = !!on; }
   animateActor(kind, dt, st) {
     const a = this.actors[kind]; if (!a) return;
-    if (kind === 'lion') animateLion(a, dt, st); else if (kind === 'dragon') { animateDragon(a, dt, st); if (a.hitT > 0) { a.hitT -= dt; a.group.rotation.z = Math.sin(a.hitT * 40) * 0.12; } else a.group.rotation.z = 0; }
+    if (kind === 'lion') animateLion(a, dt, st); else if (kind === 'dragon') animateDragon(a, dt, st);
     else if (kind === 'witch') animateWitch(a, dt, st); else if (kind === 'olad') animateOlad(a, dt, st); else if (kind === 'arjang') animateArjang(a, dt, st);
+    this.updateFlinch(a, dt); // enemy reaction to a landed strike (feel.js): shake + knock-back on the model root
   }
   /** Witch trial: the "یادکرد نام یزدان" light marks the real obstacle of the current wave. */
   revealReal() {
@@ -780,7 +923,7 @@ export class Game {
       s.group.clear();
     }
     s.active = false; if (s.group) s.group.visible = false;
-    s.ownMaterials = false; s.ghost = false; s.timed = null; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null;
+    s.ownMaterials = false; s.ghost = false; s.timed = null; s.struck = false; s.crossed = false; s.hitPlayer = false; s.marker = null; s.revealT = 0; s.legs = null; s.tick = null;
   }
 
   moveStuff(dt) {
@@ -795,7 +938,7 @@ export class Game {
       if (s.ghost) { const k = clamp((s.z + 10) / 12, 0, 1); const flick = 0.55 + Math.sin(this.t * 16 + s.z) * 0.18; s.group.traverse((o) => { if (o.isMesh && o.material && o.material.opacity !== undefined && o.userData.ghost) o.material.opacity = flick * (1 - k); }); s.group.visible = k < 0.98; }
       if (s.revealT > 0) { s.revealT -= dt; if (s.marker) s.marker.material.opacity = Math.min(1, s.revealT * 2); if (s.revealT <= 0 && s.marker) s.marker.visible = false; }
       // timed strike targets (lion pounce / Div Sepid finale): open the window when close, expire when it passes
-      if (s.timed && running) {
+      if (s.timed && running && !s.struck) {
         const contact = s.len / 2 + HERO_HALF_D;
         if (!s.timedPrompted && s.z > s.timedTrigger) {
           s.timedPrompted = true;
@@ -902,13 +1045,12 @@ export class Game {
     this.divT = 4; this.divMode = 'near';
     this.deathCause = CAUSE_BY_ZONE[this.khan] || 'obstacle';
   }
-  /** Successful timed strike on a target slot (lion pounce / Div Sepid finale). */
+  /** Successful timed strike on a target slot (lion pounce / Div Sepid finale): the full action chain (feel.js). */
   timedStrike(slot, kind) {
-    this.clearSlot(slot);
-    _v.set(this.x, 1.6, -1); this.world.burst(_v, 18, '#ffe9a8');
-    this.shake = this.reducedMotion ? 0 : 0.2;
-    if (kind === 'aid') { this.rakhshReact('rear'); this.progressBoss('timed_aid'); }
-    else if (kind === 'finale') { this.progressBoss('finale_strike'); }
+    slot.struck = true; // the chain lands ~0.4 s later; the slot must not count as a miss meanwhile
+    const grade = this.gradeFor(kind);
+    if (kind === 'aid') this.launchChain('rear', { grade, big: true, target: slot.group, offset: _zero, color: '#ffb347', onImpact: (c) => { this.clearSlot(slot); this.progressBoss('timed_aid'); } });
+    else if (kind === 'finale') this.launchChain('mace', { grade, big: true, target: slot.group, offset: _zero, color: '#7be0c8', onImpact: (c) => { this.clearSlot(slot); this.progressBoss('finale_strike'); } });
   }
 
   collisions() {
@@ -1088,6 +1230,7 @@ export class Game {
         speed: this.state === 'menu' ? 6 : this.speed, grounded: this.grounded, vy: this.vy, duck: this.duckAmt,
         lean: LANES[this.lane] - this.x, inv: inv || this.state === 'victory', stumble: this.stumbleT > 0 ? this.stumbleT : 0, aura, flying: this.fly > 0, dying,
         react: this.reactT > 0 ? this.reactKind : '', reactT: this.reactT,
+        act: this.feel && this.feel.chain ? Object.assign(this._act, { kind: this.feel.chain.kind, w: windupK(this.feel.chain), s: strikeK(this.feel.chain) }) : null,
       });
       this.hero.group.position.set(this.x, this.y, 0);
     }

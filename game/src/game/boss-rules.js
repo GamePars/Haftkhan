@@ -111,6 +111,24 @@ export function encounterFraction(enc) {
   return total ? Math.min(1, done / total) : 0;
 }
 
+/**
+ * Boss HP derived from encounter progress (2.3 HUD): one segment per phase, width ∝ `required`; the current segment
+ * drains with the phase progress. `chips` are the short phase names shown under the bar.
+ */
+export function bossHp(enc) {
+  if (!enc || !enc.def) return { hp: 0, segments: [], chips: [], current: 0, total: 0 };
+  const phases = enc.def.phases;
+  const total = phases.reduce((s, p) => s + p.required, 0);
+  let done = 0;
+  const segments = phases.map((p, i) => {
+    const filled = enc.status === 'completed' ? p.required : i < enc.phaseIndex ? p.required : i === enc.phaseIndex ? enc.progress : 0;
+    done += Math.min(p.required, filled);
+    return { frac: total ? p.required / total : 0, filled: p.required ? Math.min(1, filled / p.required) : 0, index: i, id: p.id, label: p.chip || p.id };
+  });
+  const current = enc.status === 'completed' ? phases.length - 1 : enc.phaseIndex;
+  return { hp: total ? Math.min(1, done / total) : 0, segments, chips: phases.map((p) => p.chip || p.id), current, total };
+}
+
 const finite = (v) => (Number.isFinite(v) ? Math.max(0, v) : 0);
 
 /** Advance simulation time: windows shrink and the clock runs out → 'failed' (reason 'timeout'). */
