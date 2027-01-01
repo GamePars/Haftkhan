@@ -89,7 +89,7 @@ test('every death cause has a title and an actionable tip; unknown causes fall b
 test('next-goal suggestion follows the campaign first, then the journey, then upgrades', () => {
   const save = DEFAULT_SAVE();
   save.missions.journey = [{ idx: 0, p: 0, claimed: false }];
-  assert.match(suggestNext(save).text, /کمپین|سفرنامه/);
+  assert.match(suggestNext(save).text, /هفت‌خان|سفرنامه/);
   save.campaign.cleared[0] = true; save.campaign.unlocked = 2;
   const s = suggestNext(save);
   assert.equal(s.kind, 'campaign');

@@ -11,7 +11,7 @@ const NI_SVG = NI; // inline SVG icons (no emoji) shared with the messaging laye
 const _p = new THREE.Vector3();
 
 const PW = {
-  feather: { name: 'پر سیمرغ', svg: '<svg viewBox="0 0 24 24"><path d="M12 2.5c3 2 5 6 5 10 0 4-2 7-5 9-3-2-5-5-5-9 0-4 2-8 5-10z" fill="#ffc93c" stroke="#ff8c00" stroke-width="1.2"/><path d="M12 4.5v15" stroke="#fff1b5" stroke-width="1.2"/></svg>' },
+  feather: { name: 'پرِ سیمرغ', svg: '<svg viewBox="0 0 24 24"><path d="M12 2.5c3 2 5 6 5 10 0 4-2 7-5 9-3-2-5-5-5-9 0-4 2-8 5-10z" fill="#ffc93c" stroke="#ff8c00" stroke-width="1.2"/><path d="M12 4.5v15" stroke="#fff1b5" stroke-width="1.2"/></svg>' },
   mace: { name: 'گرز گاوسر', svg: '<svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.6" fill="#e9edf3" stroke="#6a7080" stroke-width="1.2"/><path d="M8.5 4.2l-3-2M15.5 4.2l3-2M12 11.5V22" stroke="#6a7080" stroke-width="2" stroke-linecap="round"/></svg>' },
   cup: { name: 'جام جم', svg: '<svg viewBox="0 0 24 24"><path d="M5 3h14c0 5-2.5 8.5-7 8.5S5 8 5 3z" fill="#f0c24c" stroke="#9a6a12" stroke-width="1.2"/><path d="M12 11.5V17M8 21h8" stroke="#9a6a12" stroke-width="2" stroke-linecap="round"/></svg>' },
 };
@@ -41,12 +41,12 @@ const TEMPLATE = `
   <div id="hints">
     <span class="key-only"><kbd>→</kbd><kbd>←</kbd> جابه‌جایی</span>
     <span class="key-only"><kbd>↑</kbd> پرش</span>
-    <span class="key-only"><kbd>↓</kbd> خم شدن</span>
-    <span class="key-only"><kbd>F</kbd> کنش آزمون</span>
+    <span class="key-only"><kbd>↓</kbd> خم‌شدن</span>
+    <span class="key-only"><kbd>F</kbd> لمسِ آزمون</span>
     <span class="touch-only">↑ پرش</span>
-    <span class="touch-only">↓ خم شدن</span>
+    <span class="touch-only">↓ خم‌شدن</span>
     <span class="touch-only">→ ← جابه‌جایی</span>
-    <span class="touch-only">لمس · کنش آزمون</span>
+    <span class="touch-only">لمس · آزمون</span>
   </div>
   <div id="haze"></div>
   <div id="choice" class="hidden"><div class="choice-title"></div><div class="choice-cards"></div></div>`;
@@ -198,7 +198,7 @@ export const HUD = {
     if (v === null || v === undefined) { el.classList.add('hidden'); this._thirst = undefined; return; }
     el.classList.remove('hidden');
     const w = Math.round(v);
-    if (this._thirst !== w) { this._thirst = w; this.el['heat-fill'].style.width = w + '%'; this.el['heat-label'].textContent = v > 60 ? 'سیراب' : v > 30 ? 'تشنه' : 'در آستانهٔ بی‌آبی'; }
+    if (this._thirst !== w) { this._thirst = w; this.el['heat-fill'].style.width = w + '%'; this.el['heat-label'].textContent = v > 60 ? 'سیراب' : v > 30 ? 'تشنه' : 'خیلی تشنه'; }
     el.classList.toggle('danger', v <= 30);
   },
 

@@ -164,3 +164,9 @@
   .ui #meta-body .cx-grid { margin-bottom: 8px; }
 }
 body.reduced-motion .ui #meta-body .cx-card, body.reduced-motion .ui #meta-body .cx-tab::after { transition: none; }
+
+/* relic perk line on the treasury cards (2.3 copy pass): the game effect of a keepake, owned or teased */
+.ui #meta-body .cx-perk { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 4px 8px; border-radius: 999px; background: rgba(232, 184, 74, .14); color: var(--gold-100, #fff1c2); font-family: var(--cx-body); font-weight: 600; font-size: .75rem; line-height: 1.5; }
+.ui #meta-body .cx-perk .ic { width: 14px; height: 14px; color: var(--cx-gold); flex: none; }
+.ui #meta-body .cx-perk.locked { background: rgba(169, 182, 214, .1); color: var(--cx-ivory-3); }
+.ui #meta-body .cx-perk.locked .ic { color: var(--cx-slate); }

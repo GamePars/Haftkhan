@@ -5,7 +5,7 @@ import { faNum, faSplit, setDigitMode, clamp } from '../core/util.js';
 import { BLESSINGS, RAKHSH_SKILLS, isRakhshSkillUnlocked, MAX_BOND, BOND_XP } from '../game/run-systems.js';
 import { ZONES, KHAN_ORD } from '../world/zones.js';
 import { ENCOUNTER_DEFS } from '../game/boss-rules.js';
-import { UPGRADES, upgradeCost, JOURNEY, DAILY_POOL, ACHIEVEMENTS, claimMission, claimDaily, DAILY_REWARDS, ensureMissions, khanState, KHAN_COUNT, DEATH_CAUSES } from '../game/progression.js';
+import { UPGRADES, upgradeCost, upgradeDesc, JOURNEY, DAILY_POOL, ACHIEVEMENTS, claimMission, claimDaily, DAILY_REWARDS, ensureMissions, khanState, KHAN_COUNT, DEATH_CAUSES } from '../game/progression.js';
 import { KHAN_CARDS, CHAR_CARDS, FACTS, BESTIARY, TREASURE, KHAN_MECHANICS } from './content.js';
 import { Codex } from './codex.js'; // شاهنامه‌نامه (2.3): presentation lives in codex.js + codex-content.js
 import { icon, BLESSING_ICON, RAKHSH_SKILL_ICON, UPGRADE_ICON, KHAN_ICON, CAUSE_ICON, NEXT_ICON, FEED_ICON } from './icons.js';
@@ -19,9 +19,9 @@ const pct = (f) => Math.round(clamp(f, 0, 1) * 100) + '%';
 const SCREENS = ['screen-menu', 'screen-mode', 'screen-map', 'screen-pause', 'screen-over', 'screen-profile'];
 const SHOW = { menu: ['screen-menu'], mode: ['screen-menu', 'screen-mode'], map: ['screen-map'], pause: ['screen-pause'], over: ['screen-over'], none: [] };
 const SKINS = [
-  { id: 'classic', name: 'رستمِ پلنگینه', desc: 'جامهٔ ببر بیان — نمای همیشگی', price: 0, sw: '#c98b4a' },
-  { id: 'gold', name: 'رستمِ زرین', desc: 'جامهٔ زرین با نقشِ خورشید', price: 25, sw: '#ffd873' },
-  { id: 'simorgh', name: 'رستمِ سیمرغ', desc: 'جامهٔ فیروزه‌ای به یادِ پرِ سیمرغ', price: 40, sw: '#7be0c8' },
+  { id: 'classic', name: 'رستمِ پلنگینه', desc: 'لباسِ ببر بیان — نمای همیشگی', price: 0, sw: '#c98b4a' },
+  { id: 'gold', name: 'رستمِ زرین', desc: 'لباسِ زرین با نقشِ خورشید', price: 25, sw: '#ffd873' },
+  { id: 'simorgh', name: 'رستمِ سیمرغ', desc: 'لباسِ فیروزه‌ای به یادِ پرِ سیمرغ', price: 40, sw: '#7be0c8' },
 ];
 const CHAR_ICON = ['helmet', 'horse', 'skull', 'feather', 'crown', 'lasso', 'spear'];
 const FEED_MAX = 5;
@@ -130,7 +130,7 @@ export const UI = {
     // pause quick toggles
     document.querySelectorAll('.ui [data-quick]').forEach((b) => this.tap(b, () => this.quickToggle(b.dataset.quick)));
   },
-  reviveAdLabel() { return this.game.platform.rewardedMode === 'simulated' ? 'ادامهٔ سفر (ویدیوی آزمایشی)' : 'ادامهٔ سفر با تماشای ویدیو'; },
+  reviveAdLabel() { return this.game.platform.rewardedMode === 'simulated' ? 'ادامهٔ سفر (ویدیوی نمونه)' : 'ادامهٔ سفر با تماشای ویدیو'; },
 
   // ------------------------------------------------------------------ screen switching
   showScreen(name) {
@@ -162,12 +162,12 @@ export const UI = {
     const d = this.game.store.data, api = this.game.platform.api;
     const name = api.user?.name || this.game.api?.user?.name || (d.player.name || 'مهمان');
     this.el['profile-heading'].textContent = name;
-    this.el['profile-made'].textContent = (api.loggedIn ? 'پیشرفت شما با ابر هم‌گام می‌شود' : 'ساخته‌شده با عشق به شاهنامه') + ' · نسخهٔ ' + n(APP_VERSION);
-    this.el['account-state'].textContent = api.loggedIn ? 'وارد شده' : 'مهمان — ورود با شمارهٔ موبایل';
+    this.el['profile-made'].textContent = (api.loggedIn ? 'پیشرفتت خودکار با ابر هم‌گام می‌شود' : 'ساخته‌شده با عشق به شاهنامه') + ' · نسخهٔ ' + n(APP_VERSION);
+    this.el['account-state'].textContent = api.loggedIn ? 'وارد شده‌ای' : 'مهمان — ورود با شمارهٔ موبایل';
   },
   renderSkins() {
     const d = this.game.store.data;
-    this.el['skin-carousel'].innerHTML = '<span class="sc-label">جامه‌ها</span>' + SKINS.map((s) => {
+    this.el['skin-carousel'].innerHTML = '<span class="sc-label">لباس‌ها</span>' + SKINS.map((s) => {
       const owned = d.skins.owned.includes(s.id), on = d.skins.active === s.id;
       return '<button type="button" class="skin-dot' + (on ? ' on' : '') + (owned ? '' : ' locked') + '" style="--sw:' + s.sw + '" data-skin="' + s.id + '" aria-label="' + s.name + (owned ? '' : ' — قفل') + '">' + icon('lock', 's') + '</button>';
     }).join('');
@@ -178,7 +178,7 @@ export const UI = {
     const d = this.game.store.data, g = this.game, s = SKINS.find((x) => x.id === id);
     if (!d.skins.owned.includes(id)) { this.openMeta('shop'); return; }
     d.skins.active = id; g.store.save(); g.applySkin(); this.sfx('success'); this.refreshMeta();
-    this.toast('جامهٔ «' + s.name + '» پوشیده شد', 'ok');
+    this.toast('لباسِ «' + s.name + '» را پوشیدی', 'ok');
   },
   refreshMeta() {
     const d = this.game.store.data, c = d.campaign, api = this.game.platform.api;
@@ -248,11 +248,11 @@ export const UI = {
   mapDetail(i) {
     const d = this.game.store.data, st = khanState(d, i), z = ZONES[i], def = ENCOUNTER_DEFS[i];
     const head = '<div class="md-kicker">خان ' + KHAN_ORD[i] + (st === 'cleared' ? ' · فتح شد' : st === 'open' ? ' · گشوده' : ' · قفل') + '</div><h2 class="h1">' + esc(z.name) + '</h2>';
-    if (st === 'locked') return '<div class="locked">' + head + '<div class="md-lore">با فتح خان پیشین گشوده می‌شود</div></div>';
+    if (st === 'locked') return '<div class="locked">' + head + '<div class="md-lore">با فتحِ خانِ پیشین گشوده می‌شود</div></div>';
     return head +
       '<div class="md-rows">' +
       '<div class="md-row">' + icon('alert') + '<span><b>آزمون:</b> ' + esc(def.name) + '</span></div>' +
-      '<div class="md-row">' + icon('zap') + '<span><b>مکانیک:</b> ' + esc(KHAN_MECHANICS[i]) + '</span></div>' +
+      '<div class="md-row">' + icon('zap') + '<span><b>روشِ آزمون:</b> ' + esc(KHAN_MECHANICS[i]) + '</span></div>' +
       '<div class="md-row">' + icon('flag') + '<span><b>شرط فتح:</b> ' + esc(def.win) + '</span></div>' +
       '</div>' +
       '<div class="md-phases">' + def.phases.map((p, k) => '<span class="chip ' + (k === 0 ? 'gold' : 'slate') + '">' + n(k + 1) + ' · ' + esc(p.label) + '</span>').join('') + '</div>' +
@@ -359,7 +359,7 @@ export const UI = {
     const score = s.score ?? g.score(), best = s.best ?? g.store.data.records.best;
     if (s.won || s.completed) {
       el['over-title'].textContent = s.completed ? 'مازندران آزاد شد — هفت‌خان فتح شد!' : 'مازندران آزاد شد!';
-      el['over-sub'].textContent = s.completed ? 'کی‌کاووس بینا شد. کمپین کامل شد؛ حالت بی‌پایان و رکوردها منتظر توست.' : 'کی‌کاووس بینا شد — سفر ادامه دارد';
+      el['over-sub'].textContent = s.completed ? 'کی‌کاووس بینا شد. سفرِ هفت‌خان کامل شد؛ حالتِ بی‌پایان و رکوردها منتظر توست.' : 'کی‌کاووس بینا شد — سفر ادامه دارد';
       this.ornament('sun', false);
       reveal(['over-tip'], false);
     } else {
@@ -374,7 +374,7 @@ export const UI = {
     this.countUp(el['over-score'], score, 600);
     const a = s.actions || { jumps: 0, ducks: 0, dodges: 0, counters: 0, perfects: 0 };
     el['over-stats'].innerHTML = this.statHtml('سکه', n(s.coins ?? g.coinsRun), 'coin') + this.statHtml('مسافت', ns(s.dist ?? Math.floor(g.dist)), 'route', false, 'متر') +
-      this.statHtml('بهترین کمبو', '×' + n(s.bestCombo || 0), 'zap', true) + this.statHtml('بهترین امتیاز', ns(best), 'star');
+      this.statHtml('بهترین زنجیرهٔ پیاپی', '×' + n(s.bestCombo || 0), 'zap', true) + this.statHtml('بهترین امتیاز', ns(best), 'star');
     const chips = [['arrow-up', 'پرش', a.jumps], ['arrow-down', 'خم‌شدن', a.ducks], ['arrow-left-right', 'جاخالی', a.dodges], ['mace', 'ضربهٔ دقیق', a.counters], ['star', 'حرکت‌های دقیق', a.perfects]]
       .filter((x) => x[2] > 0).map((x) => '<span class="chip slate">' + icon(x[0], 's') + x[1] + ' <b class="num">' + n(x[2]) + '</b></span>');
     (s.blessings || []).forEach((name, k) => { const b = BLESSINGS.find((x) => x.name === name); chips.push('<span class="chip teal">' + icon(b ? BLESSING_ICON[b.id] || 'sparkle' : 'sparkle', 's') + esc(name) + '</span>'); });
@@ -425,16 +425,16 @@ export const UI = {
     const a = s.actions || { jumps: 0, ducks: 0, dodges: 0, counters: 0, perfects: 0 };
     el['over-score'].textContent = ns(s.score ?? g.score());
     el['over-stats'].innerHTML = this.statHtml('امتیاز این سفر', ns(s.score ?? g.score()), 'star', true) + this.statHtml('مسافت این سفر', ns(s.dist ?? Math.floor(g.dist)), 'route', false, 'متر') + this.statHtml('سکهٔ این سفر', n(s.coins ?? g.coinsRun), 'coin') +
-      this.statHtml('بهترین کمبو', '×' + n(s.bestCombo || 0), 'zap') + this.statHtml('پرش', n(a.jumps), 'arrow-up') + this.statHtml('ضربهٔ دقیق', n(a.counters), 'mace');
+      this.statHtml('بهترین زنجیرهٔ پیاپی', '×' + n(s.bestCombo || 0), 'zap') + this.statHtml('پرش', n(a.jumps), 'arrow-up') + this.statHtml('ضربهٔ دقیق', n(a.counters), 'mace');
     el['over-stats'].classList.add('cols-3');
     // the whole journey (records + lifetime stats)
     const st = d.stats || {}, rec = d.records || {};
-    el['finale-journey-stats'].innerHTML = this.statHtml('سفرها', n(rec.runs || 0), 'route') + this.statHtml('همهٔ مسافت', ns(Math.round((rec.totalDist || 0) / 1000) / 10), 'map', false, 'کیلومتر') + this.statHtml('همهٔ سکه‌ها', ns(rec.totalCoins || 0), 'coin') +
+    el['finale-journey-stats'].innerHTML = this.statHtml('سفرها', n(rec.runs || 0), 'route') + this.statHtml('مجموع مسافت', ns(Math.round((rec.totalDist || 0) / 1000) / 10), 'map', false, 'کیلومتر') + this.statHtml('مجموع سکه‌ها', ns(rec.totalCoins || 0), 'coin') +
       this.statHtml('پیروزی‌ها', n(rec.victories || 0), 'trophy') + this.statHtml('مجموع پرش‌ها', ns(st.jumps || 0), 'arrow-up') + this.statHtml('پیوند رخش', n(d.rakhsh?.bond || 0), 'horse', false, 'از ' + n(MAX_BOND));
     // what was unlocked
     el['finale-relics'].innerHTML = TREASURE.map((t) => '<div class="fr' + (d.treasure.includes(t.id) ? '' : ' locked') + '" title="' + esc(t.name) + '">' + icon(d.treasure.includes(t.id) ? t.icon : 'lock') + '<span>' + (d.treasure.includes(t.id) ? t.name : 'یادگار') + '</span></div>').join('');
     const beasts = Object.keys(BESTIARY).filter((k) => d.bestiary[k]).length, ach = Object.keys(d.achievements || {}).length, cards = (d.codex || []).filter(Boolean).length;
-    el['finale-codex'].innerHTML = '<span class="chip gold">' + icon('book-open', 's') + 'شاهنامه‌نامه: ' + n(cards) + ' از ' + n(KHAN_COUNT) + '</span><span class="chip teal">' + icon('paw', 's') + 'دشمن‌نامه: ' + n(beasts) + ' از ' + n(Object.keys(BESTIARY).length) + '</span><span class="chip rose">' + icon('trophy', 's') + 'دستاوردها: ' + n(ach) + ' از ' + n(ACHIEVEMENTS.length) + '</span>';
+    el['finale-codex'].innerHTML = '<span class="chip gold">' + icon('book-open', 's') + 'شاهنامه‌نامه: ' + n(cards) + ' از ' + n(KHAN_COUNT) + '</span><span class="chip teal">' + icon('paw', 's') + 'موجودات اسطوره‌ای: ' + n(beasts) + ' از ' + n(Object.keys(BESTIARY).length) + '</span><span class="chip rose">' + icon('trophy', 's') + 'دستاوردها: ' + n(ach) + ' از ' + n(ACHIEVEMENTS.length) + '</span>';
     // blessings of this run (kept id over-detail) + the deferred unlock feed (kept id over-done)
     const chips = (s.blessings || []).map((name) => { const b = BLESSINGS.find((x) => x.name === name); return '<span class="chip teal">' + icon(b ? BLESSING_ICON[b.id] || 'sparkle' : 'sparkle', 's') + esc(name) + '</span>'; });
     chips.push('<span class="chip gold">' + icon('crown', 's') + 'هر هفت خان در یک سفر</span>');
@@ -481,7 +481,7 @@ export const UI = {
     if (d.daily.lastClaim === this.dayKey() || this._dailyShown === this.dayKey()) return;
     this._dailyShown = this.dayKey();
     const nextStreak = d.daily.lastClaim === this.yesterdayKey() ? d.daily.streak + 1 : 1;
-    this.el['daily-streak'].textContent = nextStreak > 1 ? 'روز ' + n(nextStreak) + ' پیاپی — امروز را از دست نده!' : 'هر روز سر بزنید؛ پاداش‌ها بیشتر می‌شوند';
+    this.el['daily-streak'].textContent = nextStreak > 1 ? 'روز ' + n(nextStreak) + ' پیاپی — امروز را از دست نده!' : 'هر روز سر بزن؛ پاداش‌ها بیشتر می‌شوند';
     this.el['daily-grid'].innerHTML = DAILY_REWARDS.map((r, i) =>
       '<div class="d ' + (i + 1 === nextStreak ? 'today' : i + 1 < nextStreak ? 'past' : '') + '"><span class="d-day">روز ' + n(i + 1) + '</span><span class="d-chest">' + icon('chest') + '</span><span class="d-reward"><span>' + icon('coin', 'xs') + n(r.coins) + '</span>' + (r.gems ? '<span>' + icon('gem', 'xs') + n(r.gems) + '</span>' : '') + '</span><span class="d-tick">' + icon('check', 'xs') + '</span></div>'
     ).join('');
@@ -545,16 +545,16 @@ const META = {
     const skills = RAKHSH_SKILLS.map((sk) => {
       const un = isRakhshSkillUnlocked(sk.id, bond), sel = active === sk.id;
       return '<div class="card skill-card' + (sel ? ' selected' : '') + (un ? '' : ' locked') + '"><div class="c-icon ' + (sel ? 'cat-teal' : 'cat-gold') + '">' + icon(RAKHSH_SKILL_ICON[sk.id] || 'horse') + '</div>' +
-        '<div class="c-body"><div class="c-title">' + esc(sk.name) + '</div><div class="c-desc">' + esc(sk.description) + '</div>' + (un ? '' : '<span class="tag teal">گشایش در پیوند ' + n(sk.unlockBond) + '</span>') + '</div>' +
+        '<div class="c-body"><div class="c-title">' + esc(sk.name) + '</div><div class="c-desc">' + esc(sk.description) + '</div>' + (un ? '' : '<span class="tag teal">با پیوندِ ' + n(sk.unlockBond) + ' گشوده می‌شود</span>') + '</div>' +
         '<div class="c-side"><button class="btn sm ' + (sel || !un ? 'secondary' : 'primary') + '" type="button" data-skill="' + esc(sk.id) + '" ' + (!un || sel ? 'disabled' : '') + '>' + (sel ? 'انتخاب‌شده' : un ? 'انتخاب' : 'قفل') + '</button></div></div>';
     }).join('');
     return '<div class="bond-card"><div class="emblem">' + icon('horse') + '</div><div class="bc-body">' +
       '<div class="bc-title">پیوند رستم و رخش — <span class="lv">سطح ' + n(bond) + ' از ' + n(MAX_BOND) + '</span></div>' +
       '<div class="bar gold"><i style="--v:' + pct(frac) + '"></i></div>' +
       '<div class="bc-meta"><span>' + (bond >= MAX_BOND ? 'رخش و رستم یکدل شده‌اند.' : 'تا سطح بعد: ' + n(Math.ceil(need - xp)) + ' پیوند') + '</span><span class="num">' + n(xp) + ' / ' + n(need) + '</span></div></div></div>' +
-      '<div class="note">پیوند با فتح آزمون خان‌ها (بی‌برخورد: بیشتر) افزایش می‌یابد و با غیبت روزانه کم نمی‌شود.</div>' +
+      '<div class="note">پیوند با فتحِ آزمونِ هر خان بیشتر می‌شود (بی‌برخورد: بیشتر) و اگر چند روز نیایی، کم نمی‌شود.</div>' +
       this._section('horse', 'توانایی همراه در سفر — یکی را برگزین') + '<div class="list-stack">' + skills + '</div>' +
-      '<div class="note">توانایی انتخاب‌شده از آغاز هر سفر فعال می‌شود و با برکت‌های سفر ترکیب می‌شود.</div>';
+      '<div class="note">تواناییِ برگزیده از آغازِ هر سفر فعال است و با برکت‌های سفر همراه می‌شود.</div>';
   },
   bind_rakhsh(d, body) {
     const g = this.game, bond = d.rakhsh?.bond || 0;
@@ -568,7 +568,7 @@ const META = {
     const cards = Object.entries(UPGRADES).map(([k, u]) => {
       const lv = d.upgrades[k] || 0, cost = upgradeCost(d, k), maxed = cost === null, ok = !maxed && d.wallet.coins >= cost;
       return '<div class="card upgrade-card"><div class="c-icon ' + (maxed ? 'cat-teal' : ok ? 'cat-gold' : 'cat-slate') + '">' + icon(UPGRADE_ICON[k] || 'zap') + '</div><div class="c-body">' +
-        '<div class="c-title">' + u.name + '</div><div class="c-desc">' + u.desc + '</div><div class="c-lv">' + Array.from({ length: u.max }, (_, i) => '<i class="' + (i < lv ? 'on' : '') + '"></i>').join('') + '</div></div>' +
+        '<div class="c-title">' + u.name + '</div><div class="c-desc">' + upgradeDesc(k, lv) + '</div><div class="c-lv">' + Array.from({ length: u.max }, (_, i) => '<i class="' + (i < lv ? 'on' : '') + '"></i>').join('') + '</div></div>' +
         '<div class="c-side"><button class="btn sm ' + (ok ? 'primary' : 'secondary') + '" type="button" data-up="' + k + '" ' + (ok ? '' : 'disabled') + '>' + (maxed ? 'کامل' : icon('coin', 's') + n(cost)) + '</button></div></div>';
     }).join('');
     return this._section('scroll', 'نیروهای رستم — با سکه ارتقا بده', '<span class="chip gold">' + icon('coin', 's') + n(d.wallet.coins) + '</span>') + '<div class="list-stack">' + cards + '</div>';
@@ -592,7 +592,7 @@ const META = {
     const daily = d.missions.daily.map((m, i) => { const def = DAILY_POOL.find((x) => x.id === m.id); return def ? this.missionCard(def.text, m.p, def.target, def.reward, m.claimed, 'daily', i) : ''; }).join('');
     const j = d.missions.journey[d.missions.journey.length - 1]; const jd = j ? JOURNEY[j.idx] : null;
     const journey = jd ? this.missionCard(jd.text, j.p, jd.target, jd.reward, j.claimed, 'journey', 0, true) : '<div class="empty">' + icon('trophy') + 'همهٔ مأموریت‌های سفرنامه کامل شد!</div>';
-    return this._section('scroll', 'روزانه', '<span class="chip teal">' + n(d.missions.daily.filter((m) => !m.claimed).length) + ' بازمانده</span>') + '<div class="list-stack">' + daily + '</div>' +
+    return this._section('scroll', 'روزانه', '<span class="chip teal">' + n(d.missions.daily.filter((m) => !m.claimed).length) + ' مانده</span>') + '<div class="list-stack">' + daily + '</div>' +
       this._section('route', 'سفرنامه — گام ' + n(Math.min((j?.idx ?? 0) + 1, JOURNEY.length)) + ' از ' + n(JOURNEY.length)) + '<div class="list-stack">' + journey + '</div>';
   },
   bind_missions(d, body) {
@@ -605,10 +605,10 @@ const META = {
   codexDetail(d, i) { Codex.khan(this, d, i); },
   // ---- shop
   meta_shop(d) {
-    const skins = '<div class="shop-grid">' + SKINS.map((s) => { const owned = d.skins.owned.includes(s.id), on = d.skins.active === s.id; return '<div class="shop-item' + (on ? ' owned' : '') + '"><div class="s-sw" style="--sw:' + s.sw + '">' + icon(owned ? 'check' : 'lock') + '</div><div class="s-name">' + s.name + '</div><div class="s-desc">' + s.desc + '</div><button class="btn sm ' + (on ? 'secondary' : 'primary') + '" type="button" data-skinbuy="' + s.id + '" ' + (on ? 'disabled' : '') + '>' + (on ? 'پوشیده' : owned ? 'بپوش' : icon('gem', 's') + n(s.price)) + '</button></div>'; }).join('') + '</div>';
-    return this._section('shirt', 'جامه‌ها — فقط تزئینی؛ هیچ مزیت رقابتی ندارند') + skins +
-      this._section('coin', 'سکه‌ها و گوهرها — خرید درون‌برنامه‌ای (تومان)') + '<div id="shop-products"><div class="skeleton sk-card"></div><div class="skeleton sk-card"></div></div>' +
-      '<div class="note">پرداخت در این نسخه بدون اتصال به فروشگاه فعال نیست؛ گوهر را با دستاوردها و جایزهٔ روزانه بگیر.</div>';
+    const skins = '<div class="shop-grid">' + SKINS.map((s) => { const owned = d.skins.owned.includes(s.id), on = d.skins.active === s.id; return '<div class="shop-item' + (on ? ' owned' : '') + '"><div class="s-sw" style="--sw:' + s.sw + '">' + icon(owned ? 'check' : 'lock') + '</div><div class="s-name">' + s.name + '</div><div class="s-desc">' + s.desc + '</div><button class="btn sm ' + (on ? 'secondary' : 'primary') + '" type="button" data-skinbuy="' + s.id + '" ' + (on ? 'disabled' : '') + '>' + (on ? 'پوشیدی' : owned ? 'بپوش' : icon('gem', 's') + n(s.price)) + '</button></div>'; }).join('') + '</div>';
+    return this._section('shirt', 'لباس‌ها — فقط برای نمایش‌اند؛ در بازی برتری نمی‌دهند') + skins +
+      this._section('coin', 'سکه و گوهر — خرید با تومان') + '<div id="shop-products"><div class="skeleton sk-card"></div><div class="skeleton sk-card"></div></div>' +
+      '<div class="note">خرید در این نسخه هنوز فعال نیست؛ گوهر را با دستاوردها و جایزهٔ روزانه بگیر.</div>';
   },
   bind_shop(d, body) {
     const g = this.game;
@@ -619,16 +619,16 @@ const META = {
     }, 'buy'));
     g.platform.api.products().then((ps) => {
       const box = document.getElementById('shop-products'); if (!box) return;
-      if (!ps || !ps.length) { box.innerHTML = '<div class="empty">' + icon('wifi-off', 'l') + 'فهرست محصولات در دسترس نیست (آفلاین).<br>سکه‌ها را با بازی و مأموریت‌ها بگیرید.</div>'; return; }
+      if (!ps || !ps.length) { box.innerHTML = '<div class="empty">' + icon('wifi-off', 'l') + 'فهرستِ خرید در دسترس نیست (آفلاین).<br>سکه را با بازی و مأموریت‌ها بگیر.</div>'; return; }
       box.innerHTML = '<div class="shop-grid">' + ps.map((p) => '<div class="shop-item' + (p.kind === 'bundle' ? ' best' : '') + '"><div class="s-ico">' + icon(p.kind === 'gems' ? 'gem' : p.kind === 'bundle' ? 'gift' : 'coin') + '</div><div class="s-name">' + esc(p.title) + '</div><div class="s-price">' + ns(p.price_toman) + ' تومان</div><button class="btn sm primary" type="button" data-buy="' + esc(p.sku) + '">خرید</button></div>').join('') + '</div>';
       box.querySelectorAll('[data-buy]').forEach((b) => this.tap(b, async () => { b.disabled = true; const r = await g.platform.purchase(b.dataset.buy); if (r.ok) { this.sfx('buy'); this.toast('خرید انجام شد', 'ok'); } else if (r.url) location.href = r.url; else this.toast(r.error || 'خرید انجام نشد', 'warn'); b.disabled = false; }, 'buy'));
     });
   },
   // ---- leaderboard
   meta_leaderboard(d) {
-    const stats = '<div class="stat-grid">' + this.statHtml('بهترین امتیاز', ns(d.records.best), 'star', true) + this.statHtml('بهترین مسافت', ns(d.records.bestDist), 'route', false, 'متر') + this.statHtml('کل سکه‌ها', ns(d.records.totalCoins), 'coin') + this.statHtml('پیروزی‌ها', n(d.records.victories), 'trophy') + '</div>';
+    const stats = '<div class="stat-grid">' + this.statHtml('بهترین امتیاز', ns(d.records.best), 'star', true) + this.statHtml('بهترین مسافت', ns(d.records.bestDist), 'route', false, 'متر') + this.statHtml('مجموع سکه‌ها', ns(d.records.totalCoins), 'coin') + this.statHtml('پیروزی‌ها', n(d.records.victories), 'trophy') + '</div>';
     const ach = ACHIEVEMENTS.map((a) => '<div class="card' + (d.achievements[a.id] ? '' : ' locked') + '"><div class="c-icon ' + (d.achievements[a.id] ? 'cat-gold' : 'cat-slate') + '">' + icon('trophy') + '</div><div class="c-body"><div class="c-title">' + a.name + '</div><div class="c-desc">' + a.desc + '</div></div><span class="tag">' + icon('gem', 'xs') + n(a.gems) + '</span></div>').join('');
-    return '<div class="segmented"><button type="button" class="on" data-scope="weekly">هفتگی</button><button type="button" data-scope="all">همه‌ازمان</button></div>' +
+    return '<div class="segmented"><button type="button" class="on" data-scope="weekly">هفتگی</button><button type="button" data-scope="all">همهٔ زمان‌ها</button></div>' +
       '<div class="leaderboard"><div class="lb-list" id="lb-list"><div class="skeleton sk-card"></div><div class="skeleton sk-card"></div><div class="skeleton sk-card"></div></div></div>' + stats +
       this._section('trophy', 'دستاوردها — ' + n(Object.keys(d.achievements).length) + ' از ' + n(ACHIEVEMENTS.length)) + '<div class="list-stack two">' + ach + '</div>';
   },
@@ -638,7 +638,7 @@ const META = {
       const box = document.getElementById('lb-list'); if (!box) return;
       const r = await api.leaderboard(scope);
       if (!r || !r.rows || !r.rows.length) { box.innerHTML = '<div class="empty">' + icon('wifi-off', 'l') + 'جدول در دسترس نیست (آفلاین یا بدون حساب).</div>'; return; }
-      box.innerHTML = r.rows.map((row) => '<div class="lb-row' + (api.user && row.user_id === api.user.id ? ' me' : '') + '"><span class="rank">' + (row.rank <= 3 ? icon('medal') : n(row.rank)) + '</span><span class="name">' + esc(row.name) + (api.user && row.user_id === api.user.id ? ' (شما)' : '') + '</span><span class="score">' + ns(row.score) + '</span></div>').join('');
+      box.innerHTML = r.rows.map((row) => '<div class="lb-row' + (api.user && row.user_id === api.user.id ? ' me' : '') + '"><span class="rank">' + (row.rank <= 3 ? icon('medal') : n(row.rank)) + '</span><span class="name">' + esc(row.name) + (api.user && row.user_id === api.user.id ? ' (تو)' : '') + '</span><span class="score">' + ns(row.score) + '</span></div>').join('');
     };
     load('weekly');
     body.querySelectorAll('[data-scope]').forEach((t) => this.tap(t, () => { body.querySelectorAll('[data-scope]').forEach((x) => x.classList.remove('on')); t.classList.add('on'); load(t.dataset.scope); }));
@@ -649,21 +649,21 @@ const META = {
     const all = Array.isArray(this.game.audio?.MUSIC_STYLES) ? this.game.audio.MUSIC_STYLES.filter((x) => x && x.id && x.id !== 'random') : [];
     const styles = all.length ? all : null;
     const musicStyle = s.musicStyle ?? 'random';
-    const styleOpts = [{ id: 'random', label: 'تصادفی — هر سفر تازه' }, ...all].map((x) => [x.id, x.label]);
+    const styleOpts = [{ id: 'random', label: 'تصادفی — هر سفر یک سبک' }, ...all].map((x) => [x.id, x.label]);
     return '<div class="settings-grid">' +
       this._section('eye', 'دسترس‌پذیری') +
-      this._switch('reducedMotion', 'کاهش حرکت', 'برای حساسیت به سرگیجه') + this._switch('shake', 'لرزش دوربین', '') + this._switch('dynFov', 'زاویهٔ دیدِ پویا', '') + this._switch('lowFlash', 'کاهش فلش و سوسو', '') +
+      this._switch('reducedMotion', 'کاهش حرکت', 'برای حساسیت به سرگیجه') + this._switch('shake', 'لرزش دوربین', '') + this._switch('dynFov', 'زاویهٔ دیدِ متحرک', '') + this._switch('lowFlash', 'کاهشِ نورِ شدید و سوسو', '') +
       this._select('digits', 'ارقام', '', [['fa', 'فارسی (۰۱۲۳)'], ['en', 'لاتین (0123)']], s.digits) +
       this._select('textScale', 'اندازهٔ متن', '', [[1, 'عادی'], [1.15, 'بزرگ'], [1.3, 'خیلی بزرگ']], s.textScale) +
       this._section('pointer', 'کنترل') +
-      this._switch('haptics', 'لرزش گوشی', '') + this._switch('tapJump', 'پرش با لمس', 'بیرون از آزمون‌ها') +
-      this._select('swipeSens', 'حساسیت سوایپ', '', [['high', 'زیاد'], ['normal', 'معمولی'], ['low', 'کم']], s.swipeSens) +
+      this._switch('haptics', 'لرزش گوشی', '') + this._switch('tapJump', 'پرش با لمس', 'بیرون از آزمون') +
+      this._select('swipeSens', 'حساسیتِ کشیدنِ انگشت', '', [['high', 'زیاد'], ['normal', 'معمولی'], ['low', 'کم']], s.swipeSens) +
       this._section('music', 'صدا') +
       this._range('music', 'موسیقی', s.music) + this._range('sfx', 'جلوه‌های صوتی', s.sfx) + this._range('ambient', 'صداهای محیطی', s.ambient ?? 0.6, 'باد، آب و آوای هر خان') + this._range('ui', 'صدای منوها', s.ui ?? 0.8, 'لمس دکمه‌ها و بازشدن صفحه‌ها') +
-      (styles ? this._select('musicStyle', 'سبک موسیقی', 'هر سفر از این سبک‌ها برمی‌گزیند', styleOpts[0], musicStyle) : '') +
-      this._section('image', 'گرافیک') +
-      this._select('quality', 'کیفیت گرافیک', '', [['auto', 'خودکار'], ['low', 'کم'], ['medium', 'متوسط'], ['high', 'بالا']], s.quality) +
-      '<div class="note">تغییر کیفیت گرافیک از اجرای بعدی اعمال می‌شود.</div>' +
+      (styles ? this._select('musicStyle', 'سبک موسیقی', 'هر سفر، یکی از این سبک‌ها برگزیده می‌شود', styleOpts[0], musicStyle) : '') +
+      this._section('image', 'تصویر') +
+      this._select('quality', 'کیفیتِ تصویر', '', [['auto', 'خودکار'], ['low', 'کم'], ['medium', 'متوسط'], ['high', 'بالا']], s.quality) +
+      '<div class="note">تغییرِ کیفیتِ تصویر از دفعهٔ بعدی اعمال می‌شود.</div>' +
       '<div class="note">هفت‌خان نسخهٔ ' + n(APP_VERSION) + ' · ذخیره‌سازی نسخهٔ ' + n(this.game.store.data.v) + '</div></div>';
   },
   bind_settings(d, body) {
@@ -682,9 +682,9 @@ const META = {
     const api = this.game.platform.api;
     if (api.loggedIn) return '<div class="acc-head"><div class="acc-avatar">' + icon('user') + '</div><h2 class="h2">' + esc(api.user?.name || 'بازیکن') + '</h2><p class="caption">' + esc(api.user?.phone || '') + '</p></div>' +
       '<div class="stat-grid cols-2">' + this.statHtml('گوهر در حساب', n(api.user?.gems ?? 0), 'gem') + this.statHtml('سکه‌ها', n(d.wallet.coins), 'coin') + '</div>' +
-      '<div class="note">پیشرفت شما به‌صورت خودکار با ابر هم‌گام می‌شود.</div><div class="list-stack"><button class="btn primary" type="button" id="btn-sync">' + icon('cloud') + 'هم‌گام‌سازی دستی</button><button class="btn danger" type="button" id="btn-logout">' + icon('logout') + 'خروج از حساب</button></div>';
+      '<div class="note">پیشرفتت خودکار با ابر هم‌گام می‌شود.</div><div class="list-stack"><button class="btn primary" type="button" id="btn-sync">' + icon('cloud') + 'هم‌گام‌سازی دستی</button><button class="btn danger" type="button" id="btn-logout">' + icon('logout') + 'خروج از حساب</button></div>';
     return '<div class="acc-head"><div class="acc-avatar">' + icon('user') + '</div><h2 class="h2">ورود با شمارهٔ موبایل</h2></div>' +
-      '<div class="note">با شمارهٔ موبایل وارد شوید تا پیشرفت، خریدها و امتیازهای شما در ابر ذخیره شود و در جدول امتیازها قرار بگیرید.' + (this.game.platform.caps && !api.base ? ' (در این نسخه سرور ابری تنظیم نشده است.)' : '') + '</div>' +
+      '<div class="note">با شمارهٔ موبایل وارد شو تا پیشرفت، خریدها و امتیازهایت در ابر ذخیره شود و نامت در جدول امتیازها بیاید.' + (this.game.platform.caps && !api.base ? ' (در این نسخه سرور ابری تنظیم نشده است.)' : '') + '</div>' +
       '<div class="otp-row"><input class="input" id="acc-phone" type="tel" placeholder="۰۹۱۲۱۲۳۴۵۶۷" maxlength="11" inputmode="numeric" autocomplete="tel"><button class="btn primary" type="button" id="btn-otp">کد بگیر</button></div>' +
       '<div class="otp-row hidden" id="otp-row"><input class="input" id="acc-code" type="text" placeholder="کد" maxlength="6" inputmode="numeric" autocomplete="one-time-code"><button class="btn primary" type="button" id="btn-verify">ورود</button></div>' +
       '<div class="note" id="acc-msg"></div>';
@@ -703,11 +703,11 @@ const META = {
       return;
     }
     this.tap(body.querySelector('#btn-otp'), async () => {
-      const p = norm(body.querySelector('#acc-phone').value); if (!/^9\d{9}$/.test(p)) { body.querySelector('#acc-msg').textContent = 'شمارهٔ موبایل معتبر نیست (مثال: ۰۹۱۲۱۲۳۴۵۶۷)'; return; }
+      const p = norm(body.querySelector('#acc-phone').value); if (!/^9\d{9}$/.test(p)) { body.querySelector('#acc-msg').textContent = 'این شمارهٔ موبایل درست نیست (مثال: ۰۹۱۲۱۲۳۴۵۶۷)'; return; }
       try { const r = await api.requestOtp('0' + p); body.querySelector('#acc-msg').textContent = r.devCode ? 'کد (حالت آزمایش): ' + r.devCode : 'کد پیامک شد'; body.querySelector('#otp-row').classList.remove('hidden'); } catch (e) { body.querySelector('#acc-msg').textContent = 'خطا: ' + e.message; }
     });
     this.tap(body.querySelector('#btn-verify'), async () => {
-      try { await api.verifyOtp('0' + norm(body.querySelector('#acc-phone').value), body.querySelector('#acc-code').value, d.player.deviceId || (d.player.deviceId = crypto.randomUUID())); g.store.save(); await api.pushSave(d.snapshot()); this.toast('خوش آمدید!', 'ok'); this.openMeta('account'); this.refreshMeta(); } catch (e) { body.querySelector('#acc-msg').textContent = 'کد نادرست است'; }
+      try { await api.verifyOtp('0' + norm(body.querySelector('#acc-phone').value), body.querySelector('#acc-code').value, d.player.deviceId || (d.player.deviceId = crypto.randomUUID())); g.store.save(); await api.pushSave(d.snapshot()); this.toast('خوش آمدی!', 'ok'); this.openMeta('account'); this.refreshMeta(); } catch (e) { body.querySelector('#acc-msg').textContent = 'کد درست نیست'; }
     });
   },
 };

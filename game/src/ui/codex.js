@@ -11,6 +11,7 @@
 import './codex.css';
 import { faNum } from '../core/util.js';
 import { KHAN_CARDS, TREASURE, KHAN_MECHANICS } from './content.js';
+import { RELIC_PERKS } from '../game/progression.js';
 import { icon, KHAN_ICON } from './icons.js';
 import { cxIcon, hasCxIcon } from './codex-icons.js';
 import { SECTIONS, SECTION, KIND, KHAN_LORE_BY_ID, CHARS, BEASTS, STORIES, SYMBOLS, VALUES, LANDS, FACT_ITEMS, ganjoorUrl, bookName } from './codex-content.js';
@@ -154,10 +155,12 @@ export const Codex = {
       ? '<p class="cx-complete">' + ic('trophy', 's') + 'هر هفت یادگار بر جای خود است؛ تو هم مثل رستم راهِ هفت‌خان را تا پایان رفتی.</p>'
       : '<p class="cx-progress">' + faNum(n) + ' یادگار از ' + faNum(total) + ' بر جای خود است؛ ' + faNum(total - n) + ' جای خالی مانده است.</p>';
     const cards = '<div class="cx-grid">' + TREASURE.map((t, i) => {
-      const o = own[i];
+      const o = own[i], perk = RELIC_PERKS[t.id]?.desc;
       return '<button type="button" class="rel cx-card relic' + (o ? '' : ' locked') + '" data-relic="' + t.id + '">' + badge(o ? t.icon : 'lock') +
         '<span class="cx-kicker">یادگارِ خان ' + ORD[t.khan] + '</span><span class="cx-title">' + esc(o ? t.name : 'یادگاری گشوده‌نشده') + '</span>' +
-        '<span class="cx-lead">' + esc(o ? t.desc : t.hint) + '</span><span class="cx-state">' + (o ? 'داستانش را بخوانید' + icon('chevron-left', 'xs') : icon('lock', 'xs') + 'هنوز به دست نیامده') + '</span></button>';
+        '<span class="cx-lead">' + esc(o ? t.desc : t.hint) + '</span>' +
+        (perk ? '<span class="cx-perk' + (o ? '' : ' locked') + '">' + icon(o ? 'star' : 'lock', 'xs') + (o ? 'نیرویش در بازی: ' : 'نیرویش خواهد بود: ') + esc(perk) + '</span>' : '') +
+        '<span class="cx-state">' + (o ? 'داستانش را بخوانید' + icon('chevron-left', 'xs') : 'هنوز به دست نیامده') + '</span></button>';
     }).join('') + '</div>';
     return shelf + status + cards + '<p class="cx-caption">یادگارها ساختهٔ بازی‌اند؛ شاهنامه فهرستی از «هفت یادگار» ندارد. اما هر کدام به یک لحظهٔ راستینِ داستان وصل است و بیتِ همان لحظه با آن می‌آید.</p>';
   },
@@ -232,13 +235,15 @@ export const Codex = {
     let html = this.backHtml('گنجینه') + '<article class="cx-detail relic' + (own ? ' owned' : ' locked') + '">' +
       '<div class="cx-head">' + badge(own ? t.icon : 'lock', 'lg') + '<div class="cx-head-text"><div class="cx-kicker">یادگارِ خان ' + ORD[t.khan] + '</div><h2 class="h1">' + esc(own ? t.name : 'یادگاری گشوده‌نشده') + '</h2></div>' +
       '<span class="cx-kind ' + (own ? 'k-gold' : 'k-slate') + '">' + (own ? 'بر جای خود است' : 'هنوز به دست نیامده') + '</span></div>';
+    const perk = RELIC_PERKS[id]?.desc;
     if (own) {
       html += '<section class="cx-block"><h3 class="h3">' + ic('book-open', 'xs') + 'در شاهنامه</h3><div class="cx-prose"><p>' + esc(t.story) + '</p></div></section>' + versesHtml(t.verses) +
         '<section class="cx-block cx-reflect">' + kindChip('reading') + '<h3 class="h3">' + ic('sparkle', 'xs') + 'این یادگار چه می‌گوید؟</h3><div class="cx-prose"><p>' + esc(t.symbol) + '</p></div></section>' +
+        (perk ? '<aside class="cx-game">' + kindChip('game') + '<p>نیرویش در بازی: ' + esc(perk) + '.</p></aside>' : '') +
         sourcesHtml([], 'روایت و بیت از شاهنامهٔ فردوسی (پیوندِ هر بیت بالای آن). یادگارِ فیزیکی ساختهٔ بازی است.');
     } else {
       html += '<div class="cx-prose"><p>' + esc(t.hint) + '</p></div>' +
-        '<aside class="cx-game">' + kindChip('game') + '<p>در بازی، این یادگار با فتحِ ' + esc(t.unlock) + ' به دست می‌آید.</p></aside>';
+        '<aside class="cx-game">' + kindChip('game') + '<p>در بازی، این یادگار با فتحِ ' + esc(t.unlock) + ' به دست می‌آید' + (perk ? ' و نیرویش این است: ' + esc(perk) : '') + '.</p></aside>';
     }
     return html + relatedHtml(['khans:' + t.khan, 'treasure:' + id]) + '</article>';
   },

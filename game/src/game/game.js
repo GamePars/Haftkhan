@@ -215,7 +215,7 @@ export class Game {
     UI.showScreen('none'); HUD.hintsFade(false);
     this.audio.ensure(); this.audio.startMusic(); this.audio.resume();
     const hs = upgradeValue(this.store.data, 'headstart');
-    if (hs > 3) { this.invT = hs; Notify.push({ kind: 'reward', text: 'تیزش تاخت!', icon: 'star' }); }
+    if (hs > 3) { this.invT = hs; Notify.push({ kind: 'reward', text: 'تاختِ بی‌باک!', icon: 'star' }); }
     this.divMode = 'near'; this.divT = 2.2;
     this.platform.event('run_start', { runId: this.runId, seed: this.runSeed, mode: this.mode, startKhan: this.startKhan, blessing: id, rakhshSkill: this.activeRakhshSkill, headstart: hs > 3 });
     return true;
@@ -488,7 +488,7 @@ export class Game {
   tutorialHints() {
     const st = this.store.data.settings; if (!st.tutorial || this.khan > 0 || this.graceT > 5 || this.invT > 0) return;
     st.hintsShown = st.hintsShown || {};
-    const msgs = { low: { gesture: 'up', title: 'بپر!', sub: 'انگشت را به بالا بکشید یا ↑' }, high: { gesture: 'down', title: 'خم شو!', sub: 'انگشت را به پایین بکشید یا ↓' }, full: { gesture: 'sides', title: 'جابه‌جا شو!', sub: 'انگشت را چپ یا راست بکشید' } };
+    const msgs = { low: { gesture: 'up', title: 'بپر!', sub: 'انگشتت را بالا بکش یا ↑' }, high: { gesture: 'down', title: 'خم شو!', sub: 'انگشتت را پایین بکش یا ↓' }, full: { gesture: 'sides', title: 'جابه‌جا شو!', sub: 'انگشتت را چپ یا راست بکش' } };
     for (const s of this.slots) {
       if (!s.active || s.ghost || s.z > -32 || s.z < -48) continue;
       const k = s.kind; if (!msgs[k] || st.hintsShown[k]) continue;
@@ -525,7 +525,7 @@ export class Game {
     this.zoneDist = Math.max(0, this.zoneDist - this.khanLen(this.khan)); this.encounterDone = false;
     const wasLast = this.khan === KHANS - 1;
     this.khan = wasLast ? 0 : this.khan + 1;
-    if (wasLast) { this.lap++; this.bonus += 500; Notify.banner({ title: 'دور ' + faNum(this.lap + 1), sub: 'سفر ادامه دارد — پاداش دور: ' + faNum(500) + ' امتیاز', tone: 'teal', icon: 'star', ttl: 2.4 }); this.audio.play('khan'); }
+    if (wasLast) { this.lap++; this.bonus += 500; Notify.banner({ title: 'دور ' + faNum(this.lap + 1), sub: 'سفر ادامه دارد — پاداشِ دور: ' + faNum(500) + ' امتیاز', tone: 'teal', icon: 'star', ttl: 2.4 }); this.audio.play('khan'); }
     this.enterKhan();
     if (cleared) this.offerMidRunBlessing(); // roguelite pick between khans (PRD §18)
   }
@@ -561,12 +561,12 @@ export class Game {
     this.director = directorFor(zone);
     this.director.start(this, this.boss);
     const def = this.boss.def;
-    Notify.banner({ title: def.name, sub: 'آزمون ' + ['خان اول', 'خان دوم', 'خان سوم', 'خان چهارم', 'خان پنجم', 'خان ششم', 'خان هفتم'][zone] + ' — ' + def.intro, tone: 'rose', icon: 'alert', ttl: 2.4 });
+    Notify.banner({ title: def.name, sub: def.intro, tone: 'rose', icon: 'alert', ttl: 2.4 }); // the khan chip above already names the khan; the intro alone stays within the 42-char budget
     this.bossBarDelay = 2.2; // the strip appears once the trial title card has left
     this.audio.play(zone === 6 ? 'roar' : 'khan');
     this.rakhshReact('warn');
     const key = BESTIARY_BY_ZONE[zone];
-    if (!this.store.data.bestiary[key]) { this.store.update((s) => { s.bestiary[key] = true; }); this.deferUnlock('book', 'موجود تازه در دشمن‌نامه: ' + UI.bestiaryName(key)); this.platform.event('collection_discover', { kind: 'bestiary', id: key }); }
+    if (!this.store.data.bestiary[key]) { this.store.update((s) => { s.bestiary[key] = true; }); this.deferUnlock('book', 'موجود تازه در شاهنامه‌نامه: ' + UI.bestiaryName(key)); this.platform.event('collection_discover', { kind: 'bestiary', id: key }); }
     this.platform.event('boss_start', { zone, mode: this.mode, phases: def.phases.length });
     HUD.bossBar(null);
   }
@@ -615,7 +615,7 @@ export class Game {
     this.platform.event('boss_defeat', { zone, elapsed: Math.round(b.elapsed * 10) / 10, hits: b.stats.hits, mistakes: b.stats.mistakes, grades: { ...this.gradeCounts } });
     if (gained > 0) { this.deferUnlock('horse', 'پیوند رستم و رخش: سطح ' + faNum(this.store.data.rakhsh.bond)); this.platform.event('bond_level_up', { bond: this.store.data.rakhsh.bond }); }
     this.resolveSideObjective?.(true);
-    Notify.banner({ title: 'خان فتح شد', sub: def.win + ' — ' + faNum(250) + ' امتیاز', tone: 'teal', icon: 'trophy', ttl: 2.8 });
+    Notify.banner({ title: 'خان فتح شد — ' + faNum(250) + ' امتیاز', sub: def.win, tone: 'teal', icon: 'trophy', ttl: 2.8 }); // points in the title so the sub (the win line) stays within the 42-char budget
     this.checkMissionToasts();
     this.graceT = Math.max(this.graceT, 2.5);
   }
@@ -789,7 +789,7 @@ export class Game {
     HUD.popup({ pos: this._tgt.set(this.x, 2.6, -2), camera: this.camera, vw: this.vw, vh: this.vh, text: 'یادگار ' + faNum(totalFragments(s)), tone: 'bonus' });
     this.onEvent({ type: 'fragment' });
     this.platform.event('fragment_collect', { zone, index: f.index, total: totalFragments(s) });
-    if ([0, 1, 2].every((i) => s.fragments[fragmentKey(zone, i)])) this.deferUnlock('star', 'هر سه یادگارِ ' + ZONES[zone].name + ' یافته شد — یادداشتِ تازه در گنجینه');
+    if ([0, 1, 2].every((i) => s.fragments[fragmentKey(zone, i)])) this.deferUnlock('star', 'هر سه یادگارِ ' + ZONES[zone].name + ' یافته شد — نوشتهٔ تازه در گنجینه');
   }
   /** banner gates (khan 5): a gate row across the road; the marked gate carries coins */
   spawnGates(lane) {
@@ -852,7 +852,7 @@ export class Game {
   hideWindowPrompt(miss = false) {
     if (!this.windowPrompt) return;
     const kind = this.windowPrompt; this.windowPrompt = null;
-    if (miss) { Notify.promptMiss(); this.audio.play('miss'); this.gradeCounts.miss++; this.platform.event('timing_grade', { grade: 'miss', kind, zone: this.boss?.zone ?? this.khan }); Notify.danger(kind === 'aid' ? 'دیر شد! شیر به رخش جست' : kind === 'capture' ? 'دیر شد! اولاد از کمند گریخت' : kind === 'finale' ? 'دیر شد! گرز از دست رفت' : 'دیر شد! پنجرهٔ ضربه بسته شد', 'alert'); }
+    if (miss) { Notify.promptMiss(); this.audio.play('miss'); this.gradeCounts.miss++; this.platform.event('timing_grade', { grade: 'miss', kind, zone: this.boss?.zone ?? this.khan }); Notify.danger(kind === 'aid' ? 'دیر شد! شیر به رخش جست' : kind === 'capture' ? 'دیر شد! اولاد از کمند گریخت' : kind === 'finale' ? 'دیر شد! گرز از دست رفت' : 'دیر شد! فرصتِ ضربه بسته شد', 'alert'); }
     else Notify.clearPrompt();
   }
   rakhshReact(kind) { this.reactKind = kind; this.reactT = kind === 'rear' ? 0.7 : 0.55; if (kind === 'warn') this.audio.play('snort'); }

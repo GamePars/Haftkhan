@@ -110,7 +110,7 @@ export const DIRECTORS = {
         g.telegraph([other], lane, 3.6, 'mirage');
         g.sheep.group.visible = true; g.sheep.group.position.set(LANES[lane], 0, -62); ex.sheepT = ex.sheepDur = 3.2; ex.sheepLane = lane; ex.sheepFrom = -62; ex.sheepLen = 30;
         g.spawnWater(lane, -36, false); g.spawnWater(other, -36, true);
-        g.audio.play('event'); g.coachOnce('trial_fork', { gesture: 'sides', title: 'دوراهیِ کویر', sub: 'میش راهِ چشمه را می‌داند — از مسیرِ فیروزه‌ای برو' }, 2.8, 1.4);
+        g.audio.play('event'); g.coachOnce('trial_fork', { gesture: 'sides', title: 'دوراهیِ کویر', sub: 'میش راه چشمه را می‌داند — مسیرِ فیروزه‌ای' }, 2.8, 1.4);
         ex.forks++; g.platform.event('boss_fork', { zone: 1, lane, forks: ex.forks });
         // a shade cypress after every fork
         g.spawnShade(rnd(g, 3), -12);
@@ -149,7 +149,7 @@ export const DIRECTORS = {
       } else {
         if (!enc.warned && enc.next <= (fast ? 1.0 : 1.4)) {
           enc.warned = true; g.telegraph([enc.lane], null, enraged ? 1.25 : 1.5, 'fire'); g.audio.play('magic');
-          if (enraged) g.coachOnce('trial_counter', { gesture: 'tap', title: 'اژدها خشمگین شد', sub: 'پس از گذرِ پاکِ شیرجه، چون «اکنون بزن!» روشن شد فوراً لمس کن' }, 2.8, 1.4);
+          if (enraged) g.coachOnce('trial_counter', { gesture: 'tap', title: 'اژدها خشمگین شد', sub: 'پس از گذرِ پاک، «اکنون بزن!» را لمس کن' }, 2.8, 1.4);
           else if (ph === 'fire') g.coachOnce('trial_dive', { gesture: 'sides', title: 'اژدها شیرجه می‌زند', sub: 'از مسیرِ سرخ‌شده بیرون برو' }, 2.6, 1.4);
           else g.coachOnce('trial_fire', { gesture: 'sides', title: 'اژدها آتش می‌دمد', sub: 'از مسیرِ سرخ‌شده بیرون برو' }, 2.6, 1.4);
         }
@@ -215,8 +215,8 @@ export const DIRECTORS = {
       const ghostLanes = ph === 'veil' ? [0, 1, 2].filter((l) => l !== realLane) : ph === 'revealed' ? [0, 1, 2].filter((l) => l !== realLane).concat([realLane]) : [0, 1, 2];
       for (const l of ghostLanes) { const gh = g.spawnObstacle('ghost', l, -44, { zone: 3, ghostKind: ph === 'veils' ? kinds[(kinds.indexOf(kind) + 1) % 3] : kind, bossAttack: true, wave: w }); if (ph === 'veils' && l !== realLane) gh.shift = { at: -30, to: l === 2 ? 1 : l + 1, done: false }; }
       g.audio.play('magic'); enc.attacks = (enc.attacks || 0) + 1;
-      if (ph === 'revealed') g.coachOnce('trial_double', { gesture: 'tap', title: 'توهمِ دوگانه', sub: 'هر سه مسیر پُر به نظر می‌رسد — نامِ یزدان واقعی را روشن می‌کند' }, 2.6, 1.4);
-      if (ph === 'veils') g.coachOnce('trial_veils', { gesture: 'sides', title: 'پرده‌های روان', sub: 'مانعِ واقعی جابه‌جا می‌شود — چشم از آن برندار' }, 2.6, 1.4);
+      if (ph === 'revealed') g.coachOnce('trial_double', { gesture: 'tap', title: 'توهمِ دوگانه', sub: 'هر سه مسیر پُر است؛ نامِ یزدان کمک می‌کند' }, 2.6, 1.4);
+      if (ph === 'veils') g.coachOnce('trial_veils', { gesture: 'sides', title: 'پرده‌های روان', sub: 'مانعِ واقعی جابه‌جا می‌شود — دنبالش برو' }, 2.6, 1.4);
     },
     onPass(g, enc, slot) {
       // the wave counts when the rider went through an illusion (stayed out of the real lane) — the real slot is the wave's anchor
@@ -310,7 +310,7 @@ export const DIRECTORS = {
       if (ph === 'army') {
         const open = rnd(g, 3); const lanes = [0, 1, 2].filter((l) => l !== open);
         g.telegraph(lanes, open, 2.2, 'army'); g.audio.play('roar');
-        g.coachOnce('trial_army', { gesture: 'sides', title: 'سپاه می‌تازد', sub: 'به مسیرِ فیروزه‌ای برو — هر شکاف سپاه را می‌شکند' }, 2.6, 1.4);
+        g.coachOnce('trial_army', { gesture: 'sides', title: 'سپاه می‌تازد', sub: 'مسیرِ فیروزه‌ای برو — شکافِ سپاه همانجاست' }, 2.6, 1.4);
         // morale: each clean gap thins the army (fewer, slower chargers)
         const per = enc.extra.morale; const vz = 9 + per;
         for (const l of lanes) for (let i = 0; i < per; i++) g.spawnObstacle('charger', l, -38 - i * 7, { model: 'soldier', vz, zone: 5, bossAttack: true, challengeEvent: 'clean_charge', wave: w });
@@ -324,7 +324,7 @@ export const DIRECTORS = {
       } else if (ph === 'spears') {
         const open = rnd(g, 3); const lanes = [0, 1, 2].filter((l) => l !== open);
         g.telegraph(lanes, open, 1.9, 'spear'); g.audio.play('whoosh');
-        g.coachOnce('trial_spears', { gesture: 'sides', title: 'بارانِ نیزه', sub: 'نیزه‌ها زودتر از سنگ می‌رسند — به مسیرِ باز برو' }, 2.6, 1.4);
+        g.coachOnce('trial_spears', { gesture: 'sides', title: 'بارانِ نیزه', sub: 'نیزه‌ها زود می‌رسند — به مسیرِ باز برو' }, 2.6, 1.4);
         for (const l of lanes) g.spawnObstacle('spear', l, -60, { zone: 5, bossAttack: true, challengeEvent: 'clean_evasion', wave: w, vz: 14 });
         enc.attacks = (enc.attacks || 0) + 1; enc.next = 2.4; return;
       }
@@ -368,7 +368,7 @@ export const DIRECTORS = {
         if (enc.next <= 0) {
           enc.next = 1.5 + g.random() * 0.5; const lane = rnd(g, 3);
           g.telegraph([lane], null, 1.5, 'boulder'); g.audio.play('whoosh');
-          g.coachOnce('trial_cave', { gesture: 'sides', title: 'سنگ از سقف!', sub: 'از مسیرِ نشانه‌دار بیرون برو — مشعل‌ها تاریکی را می‌رانند' }, 2.6, 1.4);
+          g.coachOnce('trial_cave', { gesture: 'sides', title: 'سنگ از سقف!', sub: 'از مسیرِ نشانه‌دار بیرون برو' }, 2.6, 1.4);
           g.spawnObstacle('boulder', lane, -40, { zone: 6, vz: 6, bossAttack: true, challengeEvent: 'clean_evasion', wave: wave(enc) });
           // a torch to light (one per boulder wave, never in the attacked lane)
           if (!g.pus.some((p) => p.active && p.type === 'torch')) g.spawnTorch((lane + 1 + rnd(g, 2)) % 3, -52);

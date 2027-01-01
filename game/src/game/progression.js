@@ -4,25 +4,25 @@ import { faNum } from '../core/util.js';
 
 /** Rostam's upgrades (رستم‌نامه). `desc(level)` = plain-Persian value at that level (2.3: every upgrade states its exact value). */
 export const UPGRADES = {
-  feather: { name: 'پر سیمرغ', desc: 'مدت پرواز را افزایش می‌دهد', max: 3, costs: [300, 800, 1800], value: (lv) => faNum(6 + lv) + ' ثانیه پرواز' },
-  mace: { name: 'گرز گاوسر', desc: 'مدت شکست‌ناپذیری را افزایش می‌دهد', max: 3, costs: [300, 800, 1800], value: (lv) => faNum(5 + lv) + ' ثانیه شکست‌ناپذیری و درهم‌کوبیدن موانع' },
-  magnet: { name: 'جام جم', desc: 'مدت جذب سکه را افزایش می‌دهد', max: 3, costs: [250, 700, 1500], value: (lv) => faNum(8 + lv * 2) + ' ثانیه جذب سکه‌های اطراف' },
-  headstart: { name: 'تیزش تاخت', desc: 'در آغاز سفر، چند ثانیه شکست‌ناپذیر می‌شوید', max: 3, costs: [400, 1000, 2200], value: (lv) => 'نخستین ' + faNum(Math.round(3 + lv * 2.5)) + ' ثانیهٔ سفر بی‌خطر است' },
-  life: { name: 'جانِ رستم', desc: 'یک بار در هر سفر، پس از زمین خوردن برمی‌خیزید', max: 2, costs: [1500, 4000], value: (lv) => lv ? faNum(lv) + ' بار در هر سفر، پس از زمین‌خوردن برمی‌خیزید' : 'بدون برخاستنِ خودکار' },
-  coinmul: { name: 'گنجینهٔ زر', desc: 'ارزش هر سکه را افزایش می‌دهد', max: 3, costs: [500, 1200, 2500], value: (lv) => '+' + faNum(lv * 10) + '٪ سکه در پایان هر سفر' },
+  feather: { name: 'پرِ سیمرغ', desc: 'پروازت را بلندتر می‌کند', max: 3, costs: [300, 800, 1800], value: (lv) => faNum(6 + lv) + ' ثانیه پرواز' },
+  mace: { name: 'گرز گاوسر', desc: 'شکست‌ناپذیری را بلندتر می‌کند', max: 3, costs: [300, 800, 1800], value: (lv) => faNum(5 + lv) + ' ثانیه شکست‌ناپذیری و درهم‌کوبیدن موانع' },
+  magnet: { name: 'جام جم', desc: 'جذبِ سکه‌ها را طولانی‌تر می‌کند', max: 3, costs: [250, 700, 1500], value: (lv) => faNum(8 + lv * 2) + ' ثانیه جذب سکه‌های اطراف' },
+  headstart: { name: 'تاختِ بی‌باک', desc: 'در آغازِ سفر، چند ثانیه چیزی به تو آسیب نمی‌زند', max: 3, costs: [400, 1000, 2200], value: (lv) => 'نخستین ' + faNum(Math.round(3 + lv * 2.5)) + ' ثانیهٔ سفر بی‌خطر است' },
+  life: { name: 'جانِ رستم', desc: 'در هر سفر یک بار، پس از زمین‌خوردن، خودت برمی‌خیری', max: 2, costs: [1500, 4000], value: (lv) => lv ? faNum(lv) + ' بار در هر سفر، پس از زمین‌خوردن برمی‌خیری' : 'برخاستنِ خودکار ندارد' },
+  coinmul: { name: 'سکه‌های زرین', desc: 'هر سکه ارزش بیشتری دارد', max: 3, costs: [500, 1200, 2500], value: (lv) => (lv ? faNum(lv * 10) + '٪ سکهٔ بیشتر در پایان هر سفر' : 'هنوز سکهٔ اضافه‌ای نمی‌گیری') },
 };
 export const upgradeDesc = (key, lv) => { const u = UPGRADES[key]; if (!u) return ''; const now = u.value(lv), next = lv < u.max ? u.value(lv + 1) : ''; return u.desc + ' — اکنون: ' + now + (next ? ' · بعدی: ' + next : ' · کامل'); };
 
 /** Permanent perks of the seven treasury relics (2.3): additive, described on the relic (shown in the results feed; the
  *  codex card belongs to the content stream). Keys = treasure ids granted by the trials. */
 export const RELIC_PERKS = Object.freeze({
-  relic_lion: { desc: '+۵٪ سکه برای همیشه', coinMultiplier: 0.05 },
-  relic_spring: { desc: 'گرما ۱۰٪ کمتر', thirstResistance: 0.10 },
-  relic_dragon: { desc: 'پنجرهٔ ضدحمله ۰٫۱ ثانیه بلندتر', windowBonus: 0.1 },
-  relic_witch: { desc: '+۵٪ سکه برای همیشه', coinMultiplier: 0.05 },
-  relic_olad: { desc: 'پنجرهٔ کمند ۰٫۱ ثانیه بلندتر', captureBonus: 0.1 },
-  relic_arjang: { desc: '+۱۰ امتیاز برای هر گذرِ پاک', scorePerDodge: 10 },
-  relic_div: { desc: '+۵٪ سکه برای همیشه', coinMultiplier: 0.05 },
+  relic_lion: { desc: '۵٪ سکهٔ بیشتر، برای همیشه', coinMultiplier: 0.05 },
+  relic_spring: { desc: 'گرما ۱۰٪ آهسته‌تر بالا می‌رود', thirstResistance: 0.10 },
+  relic_dragon: { desc: 'فرصتِ ضدحمله ۰٫۱ ثانیه بلندتر', windowBonus: 0.1 },
+  relic_witch: { desc: '۵٪ سکهٔ بیشتر، برای همیشه', coinMultiplier: 0.05 },
+  relic_olad: { desc: 'فرصتِ کمند ۰٫۱ ثانیه بلندتر', captureBonus: 0.1 },
+  relic_arjang: { desc: '۱۰ امتیازِ بیشتر برای هر گذرِ پاک', scorePerDodge: 10 },
+  relic_div: { desc: '۵٪ سکهٔ بیشتر، برای همیشه', coinMultiplier: 0.05 },
 });
 /** Sum of the perks of every relic the player owns; missing keys default to 0 / 1. */
 export function relicEffects(treasure = []) {
@@ -46,69 +46,69 @@ export const upgradeValue = (s, key) => {
 
 // ---------------- missions
 export const DAILY_POOL = [
-  { id: 'd_coins', text: '۱۵۰ سکه جمع کنید', metric: 'coins', target: 150, reward: 120 },
-  { id: 'd_jump', text: '۴۰ بار بپرید', metric: 'jumps', target: 40, reward: 100 },
-  { id: 'd_duck', text: '۳۰ بار بر گردن رخش خم شوید', metric: 'ducks', target: 30, reward: 100 },
-  { id: 'd_dist', text: 'در مجموع ۲٬۰۰۰ متر بروید', metric: 'dist', target: 2000, reward: 150 },
-  { id: 'd_khan', text: 'به خان سوم یا دورتر برسید', metric: 'khan', target: 3, reward: 180, single: true },
-  { id: 'd_power', text: '۵ نیروی جادویی بگیرید', metric: 'powerups', target: 5, reward: 120 },
-  { id: 'd_smash', text: '۱۵ مانع را درهم بکوبید', metric: 'smashed', target: 15, reward: 120 },
-  { id: 'd_run', text: '۵ سفر انجام دهید', metric: 'runs', target: 5, reward: 100 },
-  { id: 'd_score', text: 'در یک سفر ۳٬۰۰۰ امتیاز بگیرید', metric: 'bestScore', target: 3000, reward: 200, single: true },
+  { id: 'd_coins', text: '۱۵۰ سکه جمع کن', metric: 'coins', target: 150, reward: 120 },
+  { id: 'd_jump', text: '۴۰ بار بپر', metric: 'jumps', target: 40, reward: 100 },
+  { id: 'd_duck', text: '۳۰ بار بر گردنِ رخش خم شو', metric: 'ducks', target: 30, reward: 100 },
+  { id: 'd_dist', text: 'در مجموع ۲٬۰۰۰ متر برو', metric: 'dist', target: 2000, reward: 150 },
+  { id: 'd_khan', text: 'به خان سوم یا دورتر برس', metric: 'khan', target: 3, reward: 180, single: true },
+  { id: 'd_power', text: '۵ نیرو از راه بگیر', metric: 'powerups', target: 5, reward: 120 },
+  { id: 'd_smash', text: '۱۵ مانع را درهم بکوب', metric: 'smashed', target: 15, reward: 120 },
+  { id: 'd_run', text: '۵ بار سفر کن', metric: 'runs', target: 5, reward: 100 },
+  { id: 'd_score', text: 'در یک سفر ۳٬۰۰۰ امتیاز بگیر', metric: 'bestScore', target: 3000, reward: 200, single: true },
   // ---- 2.3: the new systems
-  { id: 'd_frag', text: '۵ یادگارِ پنهان بیابید', metric: 'fragments', target: 5, reward: 120 },
-  { id: 'd_side', text: '۲ هدفِ جانبی کامل کنید', metric: 'sideObjectives', target: 2, reward: 140 },
-  { id: 'd_puzzle', text: 'یک معما بگشایید', metric: 'puzzles', target: 1, reward: 100 },
+  { id: 'd_frag', text: '۵ یادگارِ پنهان پیدا کن', metric: 'fragments', target: 5, reward: 120 },
+  { id: 'd_side', text: '۲ هدفِ جانبی را کامل کن', metric: 'sideObjectives', target: 2, reward: 140 },
+  { id: 'd_puzzle', text: 'یک معما بگشا', metric: 'puzzles', target: 1, reward: 100 },
 ];
 export const JOURNEY = [
-  { text: 'نخستین سفر را آغاز کنید', metric: 'runs', target: 1, reward: 100 },
-  { text: 'به خان دوم برسید', metric: 'khan', target: 2, reward: 150 },
-  { text: '۵۰ سکه در یک سفر جمع کنید', metric: 'coinsSingle', target: 50, reward: 150 },
-  { text: 'شیر بیشه را سه بار شکست دهید', metric: 'boss0', target: 3, reward: 250 },
-  { text: 'به خان چهارم برسید', metric: 'khan', target: 4, reward: 250 },
-  { text: '۳ بار با پر سیمرغ پرواز کنید', metric: 'feathers', target: 3, reward: 200 },
-  { text: 'اژدها را دو بار شکست دهید', metric: 'boss2', target: 2, reward: 300 },
-  { text: 'در مجموع ۱٬۰۰۰ سکه جمع کنید', metric: 'coins', target: 1000, reward: 350 },
-  { text: 'به خان ششم برسید', metric: 'khan', target: 6, reward: 400 },
-  { text: 'جادوگر را سه بار درهم کنید', metric: 'boss3', target: 3, reward: 400 },
-  { text: 'در یک سفر ۵٬۰۰۰ امتیاز بگیرید', metric: 'bestScore', target: 5000, reward: 500 },
-  { text: 'ارژنگ دیو را شکست دهید', metric: 'boss5', target: 1, reward: 500 },
-  { text: 'در مجموع ۱۰٬۰۰۰ متر بروید', metric: 'dist', target: 10000, reward: 600 },
-  { text: 'سپید دیو را شکست دهید و مازندران را آزاد کنید', metric: 'victories', target: 1, reward: 1000 },
-  { text: 'هر هفت خان را در یک سفر فتح کنید', metric: 'khan', target: 7, reward: 1200 },
-  { text: '۲۰ نیروی جادویی بگیرید', metric: 'powerups', target: 20, reward: 500 },
-  { text: '۵ بار پیروز شوید', metric: 'victories', target: 5, reward: 1500 },
-  { text: 'نخستین نیروی رستم‌نامه را به بیشینه برسانید', metric: 'maxedUpgrade', target: 1, reward: 600 },
-  { text: 'در مجموع ۵٬۰۰۰ سکه جمع کنید', metric: 'coins', target: 5000, reward: 1500 },
-  { text: 'دو بار مازندران را در یک سفر آزاد کنید', metric: 'laps', target: 2, reward: 2000, single: true },
-  { text: '۵۰ بار مانع را درهم بکوبید', metric: 'smashed', target: 50, reward: 800 },
+  { text: 'نخستین سفر را آغاز کن', metric: 'runs', target: 1, reward: 100 },
+  { text: 'به خان دوم برس', metric: 'khan', target: 2, reward: 150 },
+  { text: '۵۰ سکه در یک سفر جمع کن', metric: 'coinsSingle', target: 50, reward: 150 },
+  { text: 'شیرِ بیشه را سه بار شکست بده', metric: 'boss0', target: 3, reward: 250 },
+  { text: 'به خان چهارم برس', metric: 'khan', target: 4, reward: 250 },
+  { text: '۳ بار با پرِ سیمرغ پرواز کن', metric: 'feathers', target: 3, reward: 200 },
+  { text: 'اژدها را دو بار شکست بده', metric: 'boss2', target: 2, reward: 300 },
+  { text: 'در مجموع ۱٬۰۰۰ سکه جمع کن', metric: 'coins', target: 1000, reward: 350 },
+  { text: 'به خان ششم برس', metric: 'khan', target: 6, reward: 400 },
+  { text: 'زن جادو را سه بار شکست بده', metric: 'boss3', target: 3, reward: 400 },
+  { text: 'در یک سفر ۵٬۰۰۰ امتیاز بگیر', metric: 'bestScore', target: 5000, reward: 500 },
+  { text: 'ارژنگ دیو را شکست بده', metric: 'boss5', target: 1, reward: 500 },
+  { text: 'در مجموع ۱۰٬۰۰۰ متر برو', metric: 'dist', target: 10000, reward: 600 },
+  { text: 'دیو سپید را شکست بده و مازندران را آزاد کن', metric: 'victories', target: 1, reward: 1000 },
+  { text: 'هر هفت خان را در یک سفر فتح کن', metric: 'khan', target: 7, reward: 1200 },
+  { text: '۲۰ نیرو از راه بگیر', metric: 'powerups', target: 20, reward: 500 },
+  { text: '۵ بار پیروز شو', metric: 'victories', target: 5, reward: 1500 },
+  { text: 'نخستین نیروی رستم‌نامه را تا آخر برسان', metric: 'maxedUpgrade', target: 1, reward: 600 },
+  { text: 'در مجموع ۵٬۰۰۰ سکه جمع کن', metric: 'coins', target: 5000, reward: 1500 },
+  { text: 'دو بار مازندران را در یک سفر آزاد کن', metric: 'laps', target: 2, reward: 2000, single: true },
+  { text: '۵۰ بار مانع را درهم بکوب', metric: 'smashed', target: 50, reward: 800 },
   // ---- 2.3: fragments, side objectives, puzzles
-  { text: 'نخستین یادگارِ پنهان را بیابید', metric: 'fragments', target: 1, reward: 150 },
-  { text: '۵ هدفِ جانبی کامل کنید', metric: 'sideObjectives', target: 5, reward: 500 },
-  { text: '۷ یادگارِ پنهان بیابید', metric: 'fragments', target: 7, reward: 600 },
-  { text: '۳ معما بگشایید', metric: 'puzzles', target: 3, reward: 600 },
-  { text: 'هر هفت معمای راه را یک‌بار بگشایید', metric: 'puzzles', target: 7, reward: 1200 },
-  { text: '۱۲ یادگارِ پنهان بیابید', metric: 'fragments', target: 12, reward: 1500 },
-  { text: '۱۵ هدفِ جانبی کامل کنید', metric: 'sideObjectives', target: 15, reward: 1500 },
+  { text: 'نخستین یادگارِ پنهان را پیدا کن', metric: 'fragments', target: 1, reward: 150 },
+  { text: '۵ هدفِ جانبی را کامل کن', metric: 'sideObjectives', target: 5, reward: 500 },
+  { text: '۷ یادگارِ پنهان پیدا کن', metric: 'fragments', target: 7, reward: 600 },
+  { text: '۳ معما بگشا', metric: 'puzzles', target: 3, reward: 600 },
+  { text: 'هر هفت معمای راه را یک‌بار بگشا', metric: 'puzzles', target: 7, reward: 1200 },
+  { text: '۱۲ یادگارِ پنهان پیدا کن', metric: 'fragments', target: 12, reward: 1500 },
+  { text: '۱۵ هدفِ جانبی را کامل کن', metric: 'sideObjectives', target: 15, reward: 1500 },
 ];
 
 export const ACHIEVEMENTS = [
-  { id: 'a_first', name: 'نخستین گام', desc: 'نخستین سفر را آغاز کنید', metric: 'runs', target: 1, gems: 1 },
-  { id: 'a_1000', name: 'تاخت بلند', desc: 'در یک سفر ۱٬۰۰۰ متر بروید', metric: 'bestDist', target: 1000, gems: 1 },
-  { id: 'a_3000', name: 'سوارِ راه', desc: 'در یک سفر ۳٬۰۰۰ متر بروید', metric: 'bestDist', target: 3000, gems: 2 },
-  { id: 'a_coins500', name: 'گنجِ کوچک', desc: 'در مجموع ۵۰۰ سکه جمع کنید', metric: 'coins', target: 500, gems: 1 },
-  { id: 'a_coins5000', name: 'گنجینهٔ زر', desc: 'در مجموع ۵٬۰۰۰ سکه جمع کنید', metric: 'coins', target: 5000, gems: 3 },
-  { id: 'a_fly10', name: 'پرِ سیمرغ', desc: '۱۰ بار پرواز کنید', metric: 'feathers', target: 10, gems: 1 },
-  { id: 'a_smash50', name: 'گرز گاوسر', desc: '۵۰ مانع را درهم بکوبید', metric: 'smashed', target: 50, gems: 1 },
-  { id: 'a_khan7', name: 'هفت‌خان', desc: 'هر هفت خان را در یک سفر فتح کنید', metric: 'khan', target: 7, gems: 3 },
-  { id: 'a_boss_lion', name: 'شیرکش', desc: 'شیر بیشه را شکست دهید', metric: 'boss0', target: 1, gems: 1 },
-  { id: 'a_boss_dragon', name: 'اژدهاکش', desc: 'اژدها را شکست دهید', metric: 'boss2', target: 1, gems: 1 },
-  { id: 'a_boss_witch', name: 'جادوکش', desc: 'زن جادو را شکست دهید', metric: 'boss3', target: 1, gems: 1 },
-  { id: 'a_boss_arjang', name: 'سپاه‌شکن', desc: 'ارژنگ دیو را شکست دهید', metric: 'boss5', target: 1, gems: 1 },
-  { id: 'a_victory', name: 'مازندران آزاد شد', desc: 'سپید دیو را شکست دهید', metric: 'victories', target: 1, gems: 5 },
-  { id: 'a_victory3', name: 'رستمِ رستان', desc: 'سه بار پیروز شوید', metric: 'victories', target: 3, gems: 5 },
-  { id: 'a_duck100', name: 'خمِ بر گردن رخش', desc: '۱۰۰ بار خم شوید', metric: 'ducks', target: 100, gems: 1 },
-  { id: 'a_streak7', name: 'هفت‌روزه', desc: '۷ روز پیاپی جایزه بگیرید', metric: 'streak', target: 7, gems: 3 },
+  { id: 'a_first', name: 'نخستین گام', desc: 'نخستین سفر را آغاز کن', metric: 'runs', target: 1, gems: 1 },
+  { id: 'a_1000', name: 'تاخت بلند', desc: 'در یک سفر ۱٬۰۰۰ متر برو', metric: 'bestDist', target: 1000, gems: 1 },
+  { id: 'a_3000', name: 'سوارِ راه', desc: 'در یک سفر ۳٬۰۰۰ متر برو', metric: 'bestDist', target: 3000, gems: 2 },
+  { id: 'a_coins500', name: 'گنجِ کوچک', desc: 'در مجموع ۵۰۰ سکه جمع کن', metric: 'coins', target: 500, gems: 1 },
+  { id: 'a_coins5000', name: 'گنجینهٔ زر', desc: 'در مجموع ۵٬۰۰۰ سکه جمع کن', metric: 'coins', target: 5000, gems: 3 },
+  { id: 'a_fly10', name: 'پرِ سیمرغ', desc: '۱۰ بار پرواز کن', metric: 'feathers', target: 10, gems: 1 },
+  { id: 'a_smash50', name: 'گرز گاوسر', desc: '۵۰ مانع را درهم بکوب', metric: 'smashed', target: 50, gems: 1 },
+  { id: 'a_khan7', name: 'هفت‌خان', desc: 'هر هفت خان را در یک سفر فتح کن', metric: 'khan', target: 7, gems: 3 },
+  { id: 'a_boss_lion', name: 'شیرکش', desc: 'شیرِ بیشه را شکست بده', metric: 'boss0', target: 1, gems: 1 },
+  { id: 'a_boss_dragon', name: 'اژدهاکش', desc: 'اژدها را شکست بده', metric: 'boss2', target: 1, gems: 1 },
+  { id: 'a_boss_witch', name: 'جادوکش', desc: 'زن جادو را شکست بده', metric: 'boss3', target: 1, gems: 1 },
+  { id: 'a_boss_arjang', name: 'سپاه‌شکن', desc: 'ارژنگ دیو را شکست بده', metric: 'boss5', target: 1, gems: 1 },
+  { id: 'a_victory', name: 'مازندران آزاد شد', desc: 'دیو سپید را شکست بده', metric: 'victories', target: 1, gems: 5 },
+  { id: 'a_victory3', name: 'رستمِ رستان', desc: 'سه بار پیروز شو', metric: 'victories', target: 3, gems: 5 },
+  { id: 'a_duck100', name: 'خمِ بر گردن رخش', desc: '۱۰۰ بار خم شو', metric: 'ducks', target: 100, gems: 1 },
+  { id: 'a_streak7', name: 'هفت‌روزه', desc: '۷ روز پیاپی جایزه بگیر', metric: 'streak', target: 7, gems: 3 },
 ];
 
 export const DAILY_REWARDS = [
@@ -229,14 +229,14 @@ export const campaignComplete = (save) => save.campaign.cleared.every(Boolean);
 export const DEATH_CAUSES = Object.freeze({
   lion: { title: 'شیرِ بیشه تو را گرفت', tip: 'نشانهٔ رخش را بخوان: مسیری که هشدار می‌دهد را خالی بگذار.' },
   thirst: { title: 'تشنگی بر تو چیره شد', tip: 'گرما را با قطره‌های راستینِ چشمه کم کن؛ سرابِ لرزان را نگیر.' },
-  dragon: { title: 'آتشِ اژدها تو را گرفت', tip: 'پس از هر گذرِ پاک، پنجرهٔ ضدحمله کوتاه است — بی‌درنگ لمس کن.' },
+  dragon: { title: 'آتشِ اژدها تو را گرفت', tip: 'پس از هر گذرِ پاک، فرصتِ ضدحمله کوتاه است — بی‌درنگ لمس کن.' },
   witch: { title: 'جادو تو را فریفت', tip: 'توهم سایه ندارد و بنفش می‌تپد؛ از میان همان یکی بگذر.' },
-  olad: { title: 'کمند اولاد تو را گرفت', tip: 'کمندِ پایین را با پرش و کمندِ بالا را با خم‌شدن رد کن.' },
-  arjang: { title: 'سپاه ارژنگ تو را درهم کوفت', tip: 'همیشه یک مسیر باز می‌ماند؛ از همان مسیر بگذر و در خستگی ارژنگ بزن.' },
-  div: { title: 'سپید دیو تو را گرفت', tip: 'گرز گاوسر را بگیر و هنگام بازشدن پنجره، ضربهٔ نهایی را بزن.' },
-  boss: { title: 'آزمون این خان کامل نشد', tip: 'زمان آزمون محدود است؛ هر بار که نشانه را بهتر بخوانی، یک گام به پیروزی نزدیک‌تری.' },
-  obstacle: { title: 'رخش بر زمین افتاد', tip: 'برای عبورِ پاک از موانع، پرش و خم‌شدن را در لحظهٔ درست انجام بده.' },
-  stumble: { title: 'سپید دیو به رخش رسید', tip: 'دو شکستِ پیاپی، فاصله را از بین می‌برد؛ پس از اولین لغزش، محکم‌تر بمان.' },
+  olad: { title: 'کمندِ اولاد تو را گرفت', tip: 'کمندِ پایین را با پرش و کمندِ بالا را با خم‌شدن رد کن.' },
+  arjang: { title: 'سپاه ارژنگ تو را درهم کوفت', tip: 'همیشه یک مسیر باز می‌ماند؛ از همان مسیر بگذر و در خستگیِ ارژنگ بزن.' },
+  div: { title: 'دیو سپید تو را گرفت', tip: 'گرز گاوسر را بگیر و چون فرصت باز شد، ضربهٔ نهایی را بزن.' },
+  boss: { title: 'آزمونِ این خان کامل نشد', tip: 'زمانِ آزمون محدود است؛ هر بار که نشانه را بهتر بخوانی، به پیروزی نزدیک‌تری.' },
+  obstacle: { title: 'رخش بر زمین افتاد', tip: 'برای عبورِ پاک از موانع، در لحظهٔ درست بپر یا خم شو.' },
+  stumble: { title: 'دیو سپید به رخش رسید', tip: 'دو شکستِ پیاپی، فاصله را از بین می‌برد؛ پس از اولین لغزش، محکم‌تر بمان.' },
   quit: { title: 'سفر نیمه‌کاره ماند', tip: '' },
   timeout: { title: 'زمان آزمون به سر آمد', tip: 'سریع‌تر تصمیم بگیر؛ آزمون هر خان زمانِ محدودی دارد.' },
 });
@@ -250,7 +250,7 @@ export function suggestNext(save, run = {}) {
   const c = save.campaign;
   if (c && !c.cleared.every(Boolean)) {
     const nextZone = c.cleared.findIndex((v) => !v);
-    if (nextZone >= 0 && nextZone < c.unlocked) return { kind: 'campaign', text: 'کمپین: خان ' + KHAN_ORD[nextZone] + ' را فتح کن' };
+    if (nextZone >= 0 && nextZone < c.unlocked) return { kind: 'campaign', text: 'سفرِ هفت‌خان: خان ' + KHAN_ORD[nextZone] + ' را فتح کن' };
   }
   if (jdef && j.p < jdef.target) return { kind: 'mission', text: 'سفرنامه: ' + jdef.text };
   const upgradable = Object.keys(UPGRADES).find((k) => upgradeCost(save, k) !== null);

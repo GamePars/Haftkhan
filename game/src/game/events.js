@@ -21,18 +21,18 @@ export const SIDE_OBJECTIVES = Object.freeze([
     { id: 'nomirage', type: 'nomirage', name: 'سراب‌نشناس', text: 'تا آزمونِ خان، هیچ سرابی را نشناس', target: 1, reward: 110, icon: 'eye' },
     { id: 'clean2', type: 'clean', name: 'تاختِ بی‌لغزش', text: 'تا نیمهٔ خان بی‌برخورد بمان', target: 1, reward: 100, icon: 'shield' }],
   [{ id: 'dodge5', type: 'dodge', name: 'گذرِ پاک', text: '۵ گذرِ پاک از موانعِ شب', target: 5, reward: 90, icon: 'wind' },
-    { id: 'frag3', type: 'fragments', name: 'یادگارِ شب', text: 'هر سه یادگارِ این خان را بیاب', target: 3, reward: 140, icon: 'star' },
+    { id: 'frag3', type: 'fragments', name: 'یادگارِ شب', text: 'هر سه یادگارِ این خان را پیدا کن', target: 3, reward: 140, icon: 'star' },
     { id: 'coins9', type: 'coins', name: 'سکه‌های شب', text: '۹ سکه در تاریکی جمع کن', target: 9, reward: 90, icon: 'coin' }],
   [{ id: 'ducks3', type: 'ducks', name: 'خمِ بر گردنِ رخش', text: 'سه خم‌شدنِ دقیق پشت‌سرهم', target: 3, reward: 90, icon: 'down' },
     { id: 'coins8', type: 'coins', name: 'سکه‌های باغ', text: '۸ سکهٔ باغِ جادو را جمع کن', target: 8, reward: 80, icon: 'coin' },
     { id: 'clean3', type: 'clean', name: 'فریب‌ناپذیر', text: 'تا نیمهٔ خان بی‌برخورد بمان', target: 1, reward: 100, icon: 'shield' }],
   [{ id: 'dodge6', type: 'dodge', name: 'راهِ مرز', text: '۶ گذرِ پاک از موانعِ مرز', target: 6, reward: 90, icon: 'wind' },
     { id: 'jumps4', type: 'jumps', name: 'چهار پرشِ دقیق', text: 'چهار پرشِ دقیق پشت‌سرهم', target: 4, reward: 100, icon: 'up' },
-    { id: 'frag3b', type: 'fragments', name: 'یادگارِ مرز', text: 'هر سه یادگارِ این خان را بیاب', target: 3, reward: 140, icon: 'star' }],
+    { id: 'frag3b', type: 'fragments', name: 'یادگارِ مرز', text: 'هر سه یادگارِ این خان را پیدا کن', target: 3, reward: 140, icon: 'star' }],
   [{ id: 'coins10', type: 'coins', name: 'غنیمتِ سپاه', text: '۱۰ سکه از اردوگاه جمع کن', target: 10, reward: 100, icon: 'coin' },
     { id: 'ducks4', type: 'ducks', name: 'خمِ بر گردنِ رخش', text: 'چهار خم‌شدنِ دقیق پشت‌سرهم', target: 4, reward: 100, icon: 'down' },
-    { id: 'perfect1', type: 'perfect', name: 'ضربهٔ عالی', text: 'یک پنجرهٔ عالی در نبرد بزن', target: 1, reward: 120, icon: 'target' }],
-  [{ id: 'frag3c', type: 'fragments', name: 'یادگارِ غار', text: 'هر سه یادگارِ این خان را بیاب', target: 3, reward: 140, icon: 'star' },
+    { id: 'perfect1', type: 'perfect', name: 'ضربهٔ عالی', text: 'یک ضربهٔ عالی در نبرد بزن', target: 1, reward: 120, icon: 'target' }],
+  [{ id: 'frag3c', type: 'fragments', name: 'یادگارِ غار', text: 'هر سه یادگارِ این خان را پیدا کن', target: 3, reward: 140, icon: 'star' },
     { id: 'torch3', type: 'torches', name: 'مشعل‌های غار', text: 'سه مشعل در غار روشن کن', target: 3, reward: 120, icon: 'flame' },
     { id: 'dodge6b', type: 'dodge', name: 'گذرِ پاک', text: '۶ گذرِ پاک از سنگ‌ها', target: 6, reward: 90, icon: 'wind' }],
 ]);
@@ -86,7 +86,7 @@ export const ENV_EVENTS = Object.freeze({
   rockslide: { name: 'ریزشِ سنگ', cue: 'rock', dur: 5, color: '#c9b0e8', text: 'سنگ از کوه می‌ریزد — به مسیرِ باز برو' },
   sandstorm: { name: 'گردبادِ شن', cue: 'sand', dur: 8, color: '#e0c080', text: 'شن دید می‌گیرد — نشانه‌ها روشن‌تر می‌شوند' },
   firewhirl: { name: 'گردبادِ آتش', cue: 'fire', dur: 5, color: '#ff4a2a', text: 'گردبادِ آتش از راه می‌گذرد — از آن دوری کن' },
-  spores: { name: 'غبارِ جادو', cue: 'spore', dur: 7, color: '#c77dff', text: 'غبارِ جادو دید را می‌دزدد — توهم بیشتر می‌شود' },
+  spores: { name: 'غبارِ جادو', cue: 'spore', dur: 7, color: '#c77dff', text: 'غبارِ جادو دید را می‌گیرد — توهم بیشتر است' },
   banners: { name: 'دروازه‌های پرچم', cue: 'gate', dur: 6, color: '#ffd873', text: 'از دروازهٔ پرچم‌دار بگذر و سکه بگیر' },
   embers: { name: 'بارانِ اخگر', cue: 'ember', dur: 6, color: '#ff8a2a', text: 'اخگر می‌بارد — مسیرهای سرخ را خالی کن' },
   ice: { name: 'یخِ لغزنده', cue: 'ice', dur: 6, color: '#bfe6f7', text: 'یخ! رخش روی یخ می‌لغزد' },
@@ -166,9 +166,9 @@ export const totalFragments = (save) => save?.fragments ? Object.keys(save.fragm
 /** One per khan. type: 'order' (ride the marked spots in order) · 'pick' (choose the real one of three) · 'tap' (timed taps on a cue). */
 export const PUZZLES = Object.freeze([
   { zone: 0, type: 'order', name: 'آتشِ شکار', text: 'سه هیزمِ خشک را به ترتیب روشن کن', reward: 80, icon: 'flame', spot: 'ember' },
-  { zone: 1, type: 'order', name: 'راهِ میش', text: 'میش راه را می‌داند — از مسیرهای نشانه‌دار به ترتیب بگذر', reward: 80, icon: 'star', spot: 'shade' },
-  { zone: 2, type: 'tap', name: 'سه خروشِ رخش', text: 'با هر خروشِ رخش بی‌درنگ لمس کن تا اژدها دور بماند', reward: 90, icon: 'horse', taps: 3 },
-  { zone: 3, type: 'pick', name: 'جامِ راستین', text: 'میان سه جام، جامِ راستین را برگزین — جامِ جادو بنفش می‌تپد', reward: 90, icon: 'cup' },
+  { zone: 1, type: 'order', name: 'راهِ میش', text: 'از مسیرهای نشانه‌دار، به ترتیب، بگذر', reward: 80, icon: 'star', spot: 'shade' },
+  { zone: 2, type: 'tap', name: 'سه خروشِ رخش', text: 'با هر خروشِ رخش بی‌درنگ لمس کن', reward: 90, icon: 'horse', taps: 3 },
+  { zone: 3, type: 'pick', name: 'جامِ راستین', text: 'جامِ راستین را برگزین — جامِ جادو بنفش است', reward: 90, icon: 'cup' },
   { zone: 4, type: 'order', name: 'راهِ پرچم‌ها', text: 'از دروازه‌های پرچم‌دار به ترتیب بگذر', reward: 90, icon: 'flag', spot: 'gate' },
   { zone: 5, type: 'tap', name: 'نعرهٔ رستم', text: 'در لحظهٔ نعره لمس کن تا دیده‌بانان بگریزند', reward: 90, icon: 'sword', taps: 3 },
   { zone: 6, type: 'order', name: 'مشعل‌های غار', text: 'سه آتشدان را به ترتیب روشن کن', reward: 100, icon: 'flame', spot: 'torch' },
@@ -209,8 +209,8 @@ export function puzzleProgress(pz, ev) {
 
 // ---------------------------------------------------------------- the «راه» choice at khan start
 export const PATH_CHOICE = Object.freeze([
-  { id: 'gold', name: 'راهِ زر', desc: 'سکه‌های این خان ۴۰٪ بیشتر می‌شود — اما رویدادی تازه در راه است', icon: 'coin' },
-  { id: 'safe', name: 'راهِ امن', desc: 'نشانه‌ها ۰٫۴ ثانیهٔ زودتر دیده می‌شوند و یادگارها و معما روشن‌ترند', icon: 'shield' },
+  { id: 'gold', name: 'راهِ زر', desc: 'سکه‌ها ۴۰٪ بیشتر — خطرِ تازه‌ای در راه است', icon: 'coin' },
+  { id: 'safe', name: 'راهِ امن', desc: 'نشانه‌ها زودتر می‌آیند؛ یادگارها روشن‌ترند', icon: 'shield' },
 ]);
 export const PATH_EFFECTS = Object.freeze({ gold: { coinMultiplier: 1.4, extraEvent: true }, safe: { warningSeconds: 0.4, reveal: true } });
 
