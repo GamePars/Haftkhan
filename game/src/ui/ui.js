@@ -23,6 +23,7 @@ const SKINS = [
   { id: 'simorgh', name: 'رستمِ سیمرغ', desc: 'جامهٔ فیروزه‌ای به یادِ پرِ سیمرغ', price: 40, sw: '#7be0c8' },
 ];
 const CHAR_ICON = ['helmet', 'horse', 'skull', 'feather', 'crown', 'lasso', 'spear'];
+const FEED_MAX = 5;
 const META_TITLE = { rakhsh: 'رخش', upgrades: 'رستم‌نامه', missions: 'مأموریت‌ها', codex: 'شاهنامه‌نامه', shop: 'فروشگاه', leaderboard: 'جدول امتیازها', settings: 'تنظیمات', account: 'حساب کاربری' };
 const CODEx_TABS = [['khans', 'هفت‌خان'], ['chars', 'داستان‌داران'], ['beasts', 'دشمن‌نامه'], ['treasure', 'گنجینه']];
 
@@ -93,6 +94,7 @@ export const UI = {
     this.tap(this.el['btn-blessing-back'], () => g.cancelBlessing(), 'close');
     this.tap(this.el['btn-again'], () => { if (this._finale) g.startRun('campaign', 0); else g.startRun(); }, 'open');
     // «راه پیش رو» on the end-of-game screen: endless / a fresh campaign / the codex
+    this.el['over-done'].addEventListener('click', (e) => { const b = e.target.closest('#over-feed-more'); if (!b) return; this.sfx('click'); this.el['over-done'].querySelectorAll('.feed-item.extra').forEach((x) => x.classList.remove('extra')); b.remove(); });
     this.el['finale-path'].addEventListener('click', (e) => { const b = e.target.closest('[data-fin]'); if (!b) return; this.sfx('open');
       if (b.dataset.fin === 'endless') g.startRun('endless'); else if (b.dataset.fin === 'again') g.startRun('campaign', 0); else this.openMeta('codex'); });
     this.tap(this.el['btn-menu'], () => g.toMenu(), 'close');
@@ -381,7 +383,7 @@ export const UI = {
     (s.feed || []).forEach((it) => { const t = String(it.text || ''); if (!t || seen.has(t)) return; seen.add(t); items.push({ icon: FEED_ICON[it.icon] || it.icon || 'sparkle', text: t, tag: it.tag || '', cls: it.kind === 'achievement' ? 'gold' : it.kind === 'bond' ? 'rose' : '' }); });
     (s.done || []).forEach((d) => { if (!d?.def || seen.has(d.def.text)) return; seen.add(d.def.text); items.push({ icon: 'scroll', text: d.def.text, tag: '+' + n(d.def.reward) + ' سکه' }); });
     (s.achievements || []).forEach((x) => { if (seen.has(x.name)) return; seen.add(x.name); items.push({ icon: 'trophy', text: 'دستاورد: ' + x.name, tag: '+' + n(x.gems) + ' گوهر', cls: 'gold' }); });
-    el['over-done'].innerHTML = items.map((it) => '<div class="feed-item ' + it.cls + '">' + icon(it.icon) + '<span>' + esc(it.text) + '</span>' + (it.tag ? '<span class="tag ' + (it.cls === 'gold' ? 'gold' : 'teal') + '">' + it.tag + '</span>' : '') + '</div>').join('');
+    el['over-done'].innerHTML = this.feedHtml(items);
     reveal(['over-feed-section'], items.length > 0);
     if (s.next) {
       el['over-next'].innerHTML = icon(NEXT_ICON[s.next.kind] || 'compass') + '<span class="n-body"><b>هدف بعدی</b><span>' + esc(s.next.text) + '</span></span>' + icon('chevron-left', 'chev');
@@ -393,6 +395,11 @@ export const UI = {
     reveal(['over-fact'], true);
     this.showScreen('over');
     this.refreshMeta();
+  },
+  /** «در این سفر» list: at most FEED_MAX rows are shown at once; the rest sit behind «نمایش همه». */
+  feedHtml(items) {
+    return items.map((it, k) => '<div class="feed-item' + (k >= FEED_MAX ? ' extra' : '') + ' ' + it.cls + '">' + icon(it.icon) + '<span>' + esc(it.text) + '</span>' + (it.tag ? '<span class="tag ' + (it.cls === 'gold' ? 'gold' : 'teal') + '">' + it.tag + '</span>' : '') + '</div>').join('') +
+      (items.length > FEED_MAX ? '<button class="btn ghost block" type="button" id="over-feed-more" aria-expanded="false">' + icon('chevron-down') + 'نمایش همه (' + n(items.length) + ')</button>' : '');
   },
   /** «پایان سفر» — the campaign-complete results screen: a staged reveal (see style.css §4.7b).
    *  Stage order: brand mark → the seven-khan trail lights up → title + verse → the story beat → this run's stats →
@@ -434,7 +441,7 @@ export const UI = {
     (s.feed || []).forEach((it) => { const t = String(it.text || ''); if (!t || seen.has(t)) return; seen.add(t); items.push({ icon: FEED_ICON[it.icon] || it.icon || 'sparkle', text: t, tag: it.tag || '', cls: it.kind === 'achievement' ? 'gold' : it.kind === 'bond' ? 'rose' : '' }); });
     (s.done || []).forEach((x) => { if (!x?.def || seen.has(x.def.text)) return; seen.add(x.def.text); items.push({ icon: 'scroll', text: x.def.text, tag: '+' + n(x.def.reward) + ' سکه' }); });
     (s.achievements || []).forEach((x) => { if (seen.has(x.name)) return; seen.add(x.name); items.push({ icon: 'trophy', text: 'دستاورد: ' + x.name, tag: '+' + n(x.gems) + ' گوهر', cls: 'gold' }); });
-    el['over-done'].innerHTML = items.map((it) => '<div class="feed-item ' + it.cls + '">' + icon(it.icon) + '<span>' + esc(it.text) + '</span>' + (it.tag ? '<span class="tag ' + (it.cls === 'gold' ? 'gold' : 'teal') + '">' + it.tag + '</span>' : '') + '</div>').join('');
+    el['over-done'].innerHTML = this.feedHtml(items);
     // path forward
     el['finale-path'].innerHTML = '<button class="fp" type="button" data-fin="endless">' + icon('infinity') + '<b>حالت بی‌پایان</b><small>رکوردت را بشکن</small></button>' +
       '<button class="fp gold" type="button" data-fin="again">' + icon('refresh') + '<b>سفر دوباره</b><small>از خان اول</small></button>' +

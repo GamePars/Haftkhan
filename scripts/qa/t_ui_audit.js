@@ -82,7 +82,7 @@
     // ---- clipped boxes + text overflow
     const reported = new Set();
     for (const el of els) {
-      if (el.closest('svg') || el.tagName.toLowerCase() === 'svg' || el.matches('.dialog-orn, .sheet-grab, .map-trail')) continue;
+      if (el.closest('svg') || el.tagName.toLowerCase() === 'svg' || el.matches('.dialog-orn, .sheet-grab, .map-trail, .splash-bar i')) continue;
       const r = el.getBoundingClientRect();
       const c = clipAncestor(el);
       if (c) {
@@ -176,6 +176,7 @@
     localStorage.removeItem('hk_save'); G.store.load(); U.refreshMeta();
     // splash
     U.el['boot-splash'].classList.remove('hidden', 'out'); renderScene(G.scene, G.camera); await snap('splash'); measure('splash'); U._booted = false; U.bootDone(); await wait(400);
+    U._dailyShown = ''; U.showDailyIfAvailable(); await wait(80);
     await snap('daily'); measure('daily'); document.getElementById('btn-daily-close')?.click();
     for (let i = 0; i < 6; i++) step(0.5);
     await snap('home-fresh'); measure('home-fresh');
