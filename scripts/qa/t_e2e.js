@@ -118,7 +118,7 @@
   if (want('timeout')) {
       // ===== 2. timeout loses a trial; revive restarts the trial instead of skipping it =====
       startRun('campaign', 0); G.livesLeft = 0; G.graceT = 1e9; G.freeRevives = 0;
-      G.startKhan = 2; G.khan = -1; G.zoneDist = 400 - 150 + 1; G.encounterDone = false;
+      G.startKhan = 2; G.khan = -1; G.zoneDist = G.trialAt(2) + 1; G.encounterDone = false;
       play(0.5);
       check('timeout: dragon trial starts', G.boss?.id === 'dragon', G.boss?.id);
       play(70, { idle: true, until: () => G.boss === null });
@@ -138,7 +138,7 @@
       const mechanic = {};
       for (let zone = 0; zone < 7; zone++) {
         startRun('endless', 0); G.livesLeft = 0; G.spawnDist = 1e6;
-        G.startKhan = zone; G.khan = -1; G.zoneDist = 400 - 150 + 1; G.encounterDone = false;
+        G.startKhan = zone; G.khan = -1; G.zoneDist = G.trialAt(zone) + 1; G.encounterDone = false;
         play(0.4);
         const started = G.boss?.id;
         const t0 = G.boss ? G.boss.elapsed : 0;

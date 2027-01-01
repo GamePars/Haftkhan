@@ -16,7 +16,7 @@
     step(1.5); R.khans[k] = measure('khan ' + (k + 1));
     if (k === 0) { R.menu = (() => { G.toMenu(); step(0.5); return measure('menu'); })(); }
   }
-  G.startRun('campaign', 0); G.selectBlessing(G.blessingOffer[0]); G.spawnDist = 1e6; G.powerDist = 1e6; G.startKhan = 2; G.khan = -1; G.encounterDone = false; G.zoneDist = 400 - 150 + 1; step(0.5);
+  G.startRun('campaign', 0); G.selectBlessing(G.blessingOffer[0]); G.spawnDist = 1e6; G.powerDist = 1e6; G.startKhan = 2; G.khan = -1; G.encounterDone = false; G.zoneDist = G.trialAt(zone) + 1; step(0.5);
   step(0.3, () => { G.graceT = 1e9; }); G.graceT = 0; step(2.4, () => { G.graceT = 1e9; }); G.graceT = 0;
   R.trial = measure('dragon trial');
   R.heapMB = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null;

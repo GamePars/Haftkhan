@@ -136,13 +136,26 @@ function powerRing(color) {
 
 export function buildPowerup(type) {
   const g = new THREE.Group();
-  const color = type === 'feather' ? '#ffb347' : type === 'mace' ? '#fff2c0' : '#7be0ff';
+  const color = type === 'feather' ? '#ffb347' : type === 'mace' ? '#fff2c0' : type === 'torch' ? '#ff9a3c' : type === 'fragment' ? '#ffd873' : type === 'shade' ? '#7be0c8' : '#7be0ff';
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: Tex.glow(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55 }));
   spr.scale.set(2.4, 2.4, 1); spr.position.y = 1.3; g.add(spr);
   const inner = new THREE.Group(); inner.position.y = 1.3; g.add(inner);
+  if (type === 'torch') { // a lit torch (Div Sepid's cave): wooden handle + flame + glow
+    inner.add(mesh(geo('cyl', 0.06, 0.08, 0.9, 6), toon('#6a4426', { hard: true }), 0, -0.3, 0, 0, 0, 0, false));
+    inner.add(mesh(geo('cone', 0.22, 0.6, 7), toon('#ff7a1a', { em: '#ff4a00', ei: 2.2, hard: true }), 0, 0.3, 0, 0, 0, 0, false));
+    inner.add(mesh(geo('cone', 0.1, 0.36, 6), toon('#ffe08a', { em: '#ffb300', ei: 2.5, hard: true }), 0, 0.28, 0, 0, 0, 0, false));
+  } else if (type === 'fragment') { // a hidden «یادگار» shard: a golden octahedron that spins
+    inner.add(mesh(geo('oct', 0.34), toon('#ffd873', { em: '#a9781a', ei: 0.9, hard: true }), 0, 0, 0, 0, 0, 0, false));
+    spr.scale.set(1.8, 1.8, 1);
+  } else if (type === 'shade') { // سایهٔ سرو: a soft turquoise dome of shade on the road
+    const dome = mesh(geo('sph', 1.5, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#7be0c8', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }), 0, -1.3, 0, 0, 0, 0, false);
+    g.add(dome); g.userData.dome = dome; spr.scale.set(3.2, 1.6, 1); spr.position.y = 0.8; inner.position.y = 0.6;
+    inner.add(mesh(geo('cyl', 0.9, 1.1, 0.08, 16), toon('#2a6a5a', { hard: true }), 0, -0.55, 0, 0, 0, 0, false));
+  } else {
   const m = instantiate(type === 'feather' ? 'pu_feather' : type === 'mace' ? 'pu_mace' : 'pu_goblet', { material: () => VC, castShadow: false, receiveShadow: false });
   if (type === 'feather') { m.root.rotation.z = -0.35; m.root.scale.setScalar(1.1); }
   inner.add(m.root);
+  }
   const ring = powerRing(color);
   g.add(ring);
   g.userData.ring = ring;

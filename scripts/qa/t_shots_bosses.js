@@ -12,7 +12,7 @@
   const ids = [];
   for (let k = 0; k < 7; k++) {
     G.startRun('campaign', 0); G.selectBlessing(G.blessingOffer[0]); G.livesLeft = 99; G.freeRevives = 99;
-    G.spawnDist = 1e6; G.powerDist = 1e6; G.startKhan = k; G.khan = -1; G.encounterDone = false; G.zoneDist = 400 - 150 + 1; step(0.5);
+    G.spawnDist = 1e6; G.powerDist = 1e6; G.startKhan = k; G.khan = -1; G.encounterDone = false; G.zoneDist = G.trialAt(zone) + 1; step(0.5);
     step(0.3, () => { G.graceT = 1e9; }); G.graceT = 0;
     ids.push(G.boss ? G.boss.id : null);
     step(2.6, () => { G.graceT = 1e9; }); G.graceT = 0; // the title card has left, the strip is up, the first lane cues are on the road

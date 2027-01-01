@@ -137,7 +137,7 @@ body.text-lg .bchip { font-size: .74rem; } body.text-xl .bchip { font-size: .8re
 /* ---------- side objective chip (2.3) ---------- */
 #side { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 150px); inset-inline-start: 12px; display: flex; align-items: center; gap: 8px; max-width: 56%; padding: 6px 12px 6px 8px; border-radius: 999px; background: rgba(18,24,56,.82); border: 1px solid rgba(123,224,200,.45); box-shadow: 0 4px 12px rgba(0,0,0,.25); opacity: .92; transition: opacity .3s, border-color .3s; }
 #side .side-ico { width: 26px; height: 26px; display: grid; place-items: center; color: var(--teal-300, #7be0c8); flex: none; }
-#side .side-ico svg { width: 100%; height: 100%; fill: currentColor; }
+#side .side-ico svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 #side .side-body { min-width: 0; display: flex; flex-direction: column; }
 #side .side-name { font: 700 .72rem/1.2 var(--font-head, "Estedad"), sans-serif; color: var(--ivory-100, #fff8e7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #side .side-prog { font: 700 .7rem/1.2 var(--font-head, "Estedad"), sans-serif; color: var(--teal-300, #7be0c8); font-variant-numeric: tabular-nums; }
@@ -157,3 +157,21 @@ body.text-lg .bchip { font-size: .74rem; } body.text-xl .bchip { font-size: .8re
 @keyframes hud-dmg { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.2); } 100% { opacity: 0; transform: translate(-50%, -160%) scale(1); } }
 body.reduced-motion .pop.on { animation-duration: .6s; }
 @media (max-height: 540px) { #side { bottom: calc(env(safe-area-inset-bottom) + 14px); inset-inline-start: 12px; } #boss-chips { display: none; } .pop { font-size: 1.2rem; } .pop[data-tone="damage"] { font-size: 1.5rem; } }
+
+/* ---------- weather haze (events.js) ---------- */
+#haze { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s; pointer-events: none; }
+
+/* ---------- the «راه» choice (khan start) ---------- */
+#choice { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 22%); left: 50%; transform: translateX(-50%); width: min(92%, 440px); pointer-events: none; }
+#choice.hidden { display: none; }
+.choice-title { text-align: center; font: 400 1.35rem/1.2 var(--font-display, "Lalezar"), "Lalezar", sans-serif; color: var(--ivory-100, #fff8e7); text-shadow: 0 2px 10px rgba(0,0,0,.7); margin-bottom: 8px; }
+.choice-cards { display: flex; gap: 10px; justify-content: center; }
+.choice-card { flex: 1; min-width: 0; pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 10px 10px; border-radius: 16px; background: rgba(18,24,56,.9); border: 1.5px solid rgba(255,216,115,.6); color: var(--ivory-100, #fff8e7); box-shadow: 0 8px 22px rgba(0,0,0,.45); font-family: var(--font-head, "Estedad"), sans-serif; text-align: center; transition: transform .12s, border-color .2s; }
+.choice-card:nth-child(2) { border-color: rgba(123,224,200,.7); }
+.choice-card:active { transform: scale(.97); }
+.choice-card .ni { width: 34px; height: 34px; color: var(--gold-300, #ffd873); display: grid; place-items: center; }
+.choice-card .ni svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.choice-card:nth-child(2) .ni { color: var(--teal-300, #7be0c8); }
+.choice-card b { font-size: 1.05rem; font-weight: 800; }
+.choice-card span { font: 500 .76rem/1.4 var(--font-body, "Vazirmatn"), sans-serif; color: var(--ivory-300, #e9dcc0); }
+@media (max-height: 540px) { #choice { bottom: calc(env(safe-area-inset-bottom) + 16%); width: min(70%, 560px); } .choice-card span { font-size: .7rem; } }

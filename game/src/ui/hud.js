@@ -4,6 +4,7 @@ import { faNum, faSplit } from '../core/util.js';
 import * as THREE from 'three';
 import { bossHp } from '../game/boss-rules.js';
 import { NI } from './notify.js';
+import { runIcon } from './icons-run.js';
 import './hud.css';
 
 const NI_SVG = NI; // inline SVG icons (no emoji) shared with the messaging layer
@@ -46,7 +47,9 @@ const TEMPLATE = `
     <span class="touch-only">↓ خم شدن</span>
     <span class="touch-only">→ ← جابه‌جایی</span>
     <span class="touch-only">لمس · کنش آزمون</span>
-  </div>`;
+  </div>
+  <div id="haze"></div>
+  <div id="choice" class="hidden"><div class="choice-title"></div><div class="choice-cards"></div></div>`;
 
 export const HUD = {
   el: {},
@@ -151,7 +154,7 @@ export const HUD = {
     const key = o.icon + o.name + o.progress + (o.done ? 1 : 0);
     if (this._sideKey === key) return;
     this._sideKey = key; el.classList.remove('hidden'); el.classList.toggle('done', !!o.done);
-    el.querySelector('.side-ico').innerHTML = (NI_SVG[o.icon] || NI_SVG.star);
+    el.querySelector('.side-ico').innerHTML = runIcon(o.icon);
     el.querySelector('.side-name').textContent = o.name; el.querySelector('.side-prog').textContent = o.progress || '';
     el.classList.remove('pop'); void el.offsetWidth; if (o.done) el.classList.add('pop');
   },
@@ -170,6 +173,24 @@ export const HUD = {
     d.classList.remove('on'); void d.offsetWidth; d.classList.add('on');
   },
   popupClear() { if (!this._popPool) return; for (const n of this._popPool) { n.busy = false; n.el.classList.remove('on'); } },
+
+  /** weather haze (sandstorm / spores): amount 0..1 hides when 0 */
+  haze(amount, color = '#e0c080') {
+    const el = document.getElementById('haze'); if (!el) return;
+    el.style.opacity = Math.max(0, Math.min(1, amount)).toFixed(2); el.style.background = 'radial-gradient(circle at 50% 42%, rgba(0,0,0,0) 18%, ' + color + ' 95%)';
+  },
+
+  /** the «راه» choice at khan start: two cards; `onPick(id)`; null hides */
+  choice(options, onPick) {
+    let el = document.getElementById('choice');
+    if (!options) { if (el) el.classList.add('hidden'); this._choiceKey = ''; return; }
+    if (!el) return;
+    const key = options.map((o) => o.id).join('|');
+    if (this._choiceKey !== key) { this._choiceKey = key; el.querySelector('.choice-title').textContent = 'کدام راه؟'; el.querySelector('.choice-cards').innerHTML = options.map((o) => '<button type="button" class="choice-card" data-path="' + o.id + '"><i class="ni">' + runIcon(o.icon) + '</i><b>' + o.name + '</b><span>' + o.desc + '</span></button>').join(''); }
+    el.classList.remove('hidden');
+    if (!this._choiceBound) { this._choiceBound = true; el.addEventListener('click', (e) => { const b = e.target.closest('[data-path]'); if (!b) return; e.stopPropagation(); const fn = this._choicePick; this.choice(null); if (fn) fn(b.dataset.path); }); }
+    this._choicePick = onPick;
+  },
 
   /** heat bar of the second khan (null hides) */
   thirst(v) {

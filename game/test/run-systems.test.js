@@ -61,8 +61,9 @@ test('Rakhsh skills unlock only at their bond thresholds and fall back safely', 
   assert.equal(getRakhshSkill('swift', 3).id, 'swift');
   assert.equal(getRakhshSkill('track', 4).id, 'track');
   assert.equal(getRakhshSkill('track', 3).id, 'warning');
-  assert.equal(RAKHSH_SKILLS.length, 6);
-  assert.equal(new Set(RAKHSH_SKILLS.map((s) => s.id)).size, 6);
+  assert.equal(RAKHSH_SKILLS.length, 8);
+  assert.equal(new Set(RAKHSH_SKILLS.map((s) => s.id)).size, 8);
+  assert.equal(isRakhshSkillUnlocked('trail', 3), true); assert.equal(isRakhshSkillUnlocked('neigh', 3), false);
 });
 
 test('bond XP levels up monotonically and never decreases', () => {

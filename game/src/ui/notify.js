@@ -7,7 +7,7 @@ import { LANES } from '../game/spawner.js';
 import './notify.css';
 import './fonts.css';
 
-const DANGER = { lion: '#ff9a3c', fire: '#ff4a2a', dragon: '#ff6a2a', boulder: '#c9b0e8', lasso: '#e0b05a', wall: '#d8c8a8', army: '#ff3c5c', default: '#ff6a3a' };
+const DANGER = { lion: '#ff9a3c', fire: '#ff4a2a', dragon: '#ff6a2a', boulder: '#c9b0e8', lasso: '#e0b05a', wall: '#d8c8a8', army: '#ff3c5c', mirage: '#e0a0ff', veil: '#c77dff', spear: '#ff6a5a', ember: '#ff8a2a', ice: '#bfe6f7', rock: '#c9b0e8', default: '#ff6a3a' };
 const SAFE = '#7be0c8';
 const GEO = { thumb: '<svg viewBox="0 0 24 24"><rect x="5" y="4" width="4.6" height="16" rx="1.4"/><rect x="14.4" y="4" width="4.6" height="16" rx="1.4"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>' };
