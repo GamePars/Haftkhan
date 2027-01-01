@@ -36,7 +36,8 @@
     const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
     const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.38 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
-    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane) if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
+    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane)
+    if (s && s.z < 1 && ttc(s) < 0.7 && (G.grounded || !mine.some((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z > -12 && o.z < 1.6))) G.duck(); // no mid-air duck over a jumpable: it fast-falls Rostam onto it (Olad's low-then-high lasso)
     if (G.thirstActive && !mine.length && G.thirst < 95) { const w = G.waters.filter((x) => x.active && !x.mirage && x.z > -56 && x.z < -2).sort((a, b) => b.z - a.z)[0]; if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); if (wl !== G.lane) { if (wl < G.lane) G.left(); else G.right(); } } }
   }
   document.getElementById('btn-daily-close')?.click();
@@ -52,6 +53,9 @@
       check(id + ': trial starts', G.boss && G.boss.id === id, G.boss && G.boss.id);
       rep.timeLimit = G.boss?.timeLimit; rep.phaseCount = G.boss?.def.phases.length;
       let lastPhase = -1, shotWindow = false, shotImpact = false, shotTele = false, shotFin = false, lastChain = null; let t = 0;
+      rep.hits = []; const oSt = G.stumble.bind(G), oDi = G.die.bind(G); // every hit with the rider's state, for the report
+      G.stumble = (sl, sd) => { rep.hits.push({ t: +t.toFixed(2), kind: sl && sl.kind, z: sl && +sl.z.toFixed(2), second: !!(sl && sl.second), y: +G.y.toFixed(2), duck: +G.duckAmt.toFixed(2), grounded: G.grounded, speed: +G.speed.toFixed(1), phase: G.boss ? G.boss.phaseIndex : null }); oSt(sl, sd); };
+      G.die = (f) => { rep.hits.push({ t: +t.toFixed(2), die: true, cause: G.deathCause }); oDi(f); };
       while (t < 120 && G.state === 'running' && (G.boss || G.finisher)) {
         bot(); manual = true; G.t += 1 / 60; realUpdate(1 / 60); manual = false; t += 1 / 60;
         const b = G.boss;
@@ -70,6 +74,7 @@
         if (G.finisher && !shotFin && G.finisher.t > 0.9) { shotFin = true; await snap('boss-' + tag + '-' + id + '-5-finisher'); }
         if (G.boss && G.boss.timeLeft < 20 && G.boss.timeLeft > 19) G.boss.timeLeft = 60; // keep long fights from timing out under software rendering
       }
+      G.stumble = oSt; G.die = oDi;
       // the finisher completes → rewards
       step(3);
       rep.status = G.run.bosses[k] ? 'won' : (G.encounterFailed ? 'failed:' + G.encounterFailed.reason : 'unfinished');
