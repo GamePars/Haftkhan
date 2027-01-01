@@ -28,7 +28,7 @@ jobs:
       - name: Build web game
         working-directory: game
         run: npm ci --no-audit --no-fund && npm run build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: haftkhan-web, path: game/dist/index.html, if-no-files-found: error, retention-days: 90 }
       - name: Backend type-check and tests
         working-directory: backend
@@ -84,7 +84,7 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" || true
           sha256sum "$APK" | tee apk-sha256.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: haftkhan-release-apk
           path: |
