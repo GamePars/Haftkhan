@@ -55,7 +55,7 @@
       A.setScene('end'); await wait(100); check('audio 2.3: end scene', A.scene === 'end' && A.layers.some((L) => L.plan.mood.id === 'end'));
       A.setScene('menu'); await wait(100); check('audio 2.3: unknown scene names are ignored', (A.setScene('bogus'), A.scene === 'menu'));
       A.setAmbience(2); await wait(100); check('audio 2.3: ambience bed starts on its bus', A.ambZone === 2 && A.amb.length === 1 && A.amb[0].beds.length >= 1, A.amb.map((x) => [x.zone, x.beds.length]));
-      A.setAmbience(null); await wait(2600); check('audio 2.3: ambience fades out and is disposed', A.ambZone === null && A.amb.length === 0, A.amb.length);
+      A.setAmbience(null); for (let i = 0; i < 40 && A.amb.length; i++) await wait(100); check('audio 2.3: ambience fades out and is disposed', A.ambZone === null && A.amb.length === 0, A.amb.length);
       A.ambExplicit = false; // back to the automatic follow-the-khan mode (an explicit setAmbience hands control to the caller)
       G.startRun('campaign', 0); await wait(100); if (G.blessingOffer && G.blessingOffer.length) G.selectBlessing(G.blessingOffer[0]); await wait(200);
       check('audio 2.3: the run scene follows the khan ambience automatically', A.scene === 'run' && A.ambZone === 0 && A.amb.length >= 1, [A.scene, A.ambZone]);
