@@ -84,7 +84,7 @@ percussion weight as in 2.2.
 | music | layers, tension layer, stingers | ≈ −18 LUFS integrated (−19…−16.5), true peak < −1 dBTP | §7.1 |
 | sfx | gameplay cues | peaks ≤ −6 dBFS (heavy impacts −7…−8, light feedback −10…−16), coin ≤ −14 dBFS | §7.2 |
 | ui | click / open / close / success / error / buy / tab | peaks ≤ −12 dBFS | §7.2 |
-| ambient | one bed per khan + sparse one-shots | ≈ −30 LUFS (−28…−33), one-shot peaks ≤ −16 dBFS | §7.3 |
+| ambient | one bed per khan + sparse one-shots | ≈ −30 LUFS (−29…−33 measured), peaks ≤ −18 dBFS | §7.3 |
 
 ### 3.2 Frequency placement
 
@@ -304,13 +304,13 @@ untouched 2.2 engine, top level = 2.3).
 
 | khan | bed | LUFS | LRA | peak dBFS | voices/s |
 |---|---|---|---|---|---|
-| 0 | leaves + birds | -30.0 | 3.1 | -20.0 | 1.2 |
-| 1 | wind + gusts + heat shimmer | -29.8 | 11.6 | -14.9 | 0.3 |
-| 2 | crickets + water + drips | -29.0 | 1.9 | -23.1 | 0.4 |
-| 3 | air + maqam chimes + spores | -30.3 | 5.1 | -21.2 | 1.5 |
-| 4 | wind + banners + far horn | -30.8 | 12.3 | -18.6 | 0.4 |
-| 5 | embers + crowd + crackles | -29.9 | 0.5 | -19.8 | 4.9 |
-| 6 | rumble + wind whistle + drips | -30.9 | 4.2 | -18.9 | 0.3 |
+| 0 | leaves + birds | -29.9 | 3.1 | -21.0 | 1.2 |
+| 1 | wind + gusts + heat shimmer | -32.8 | 11.8 | -18.8 | 0.3 |
+| 2 | crickets + water + drips | -29.0 | 1.9 | -22.9 | 0.4 |
+| 3 | air + maqam chimes + spores | -30.3 | 5.1 | -20.3 | 1.5 |
+| 4 | wind + banners + far horn | -32.3 | 12.3 | -18.9 | 0.4 |
+| 5 | embers + crowd + crackles | -30.0 | 0.6 | -19.9 | 4.9 |
+| 6 | rumble + wind whistle + drips | -30.8 | 3.9 | -19.6 | 0.3 |
 
 | scenario | LUFS | peak dBFS | true peak dBTP |
 |---|---|---|---|
@@ -328,8 +328,7 @@ below the previous coin; the run of twelve coins is 20 dB quieter than in 2.2 an
 louder than a single coin.
 
 **Test counts.** `game/test/audio.test.js` 10 → 14 tests (55 → 56 with the whole suite green); `t_audio_smoke.js`
-22 → 38 checks (the 22 original untouched + 16 for the 2.3 API); `t_audio.js` 125 → see the QA log (every 2.3
-context, cue ceiling, coin run, voice rule and bus assertion added).
+22 → 38 checks (the 22 original untouched + 16 for the 2.3 API); `t_audio.js` 125 → 192 checks (every 2.3 context, cue ceiling, coin run, voice rule and bus assertion added).
 
 **Known limits of these measurements.** Loudness is BS.1770 integrated over 30–40 s windows at 44.1 kHz in
 headless Chromium; a phone speaker, its DSP and the Android audio path are not modelled. "Voices/s" counts

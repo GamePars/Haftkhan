@@ -7,10 +7,10 @@ import { degHz, findMaqam } from './maqam.js';
 /** per khan: beds to start and one-shot kinds with their mean interval (s) and level */
 export const AMBIENCE = {
   0: { id: 'grove', beds: [['leaves', 0.5]], events: [['bird', 2.2, 0.5], ['bird', 3.1, 0.35], ['leaf', 1.3, 0.25]] },
-  1: { id: 'desert', beds: [['wind', 0.7]], events: [['shimmer', 6, 0.2], ['windGust', 7, 0.5]] },
+  1: { id: 'desert', beds: [['wind', 0.5]], events: [['shimmer', 6, 0.2], ['windGust', 7, 0.5]] },
   2: { id: 'marsh', beds: [['crickets', 0.4], ['water', 0.35]], events: [['drip', 2.8, 0.5], ['drip', 4.6, 0.35]] },
   3: { id: 'garden', beds: [['air', 0.45]], events: [['chime', 2.4, 0.5], ['spore', 1.6, 0.3], ['chime', 5.5, 0.35]] },
-  4: { id: 'steppe', beds: [['wind', 0.6]], events: [['banner', 3.4, 0.5], ['farHorn', 11, 0.4]] },
+  4: { id: 'steppe', beds: [['wind', 0.5]], events: [['banner', 3.4, 0.5], ['farHorn', 11, 0.4]] },
   5: { id: 'camp', beds: [['embers', 0.4], ['crowd', 0.45]], events: [['crackle', 1.1, 0.5], ['crackle', 2.3, 0.35]] },
   6: { id: 'ice', beds: [['rumble', 0.5], ['whistle', 0.4]], events: [['drip', 3.2, 0.55], ['drip', 5.1, 0.35]] },
 };
@@ -69,7 +69,7 @@ export function createAmbience(kit, ctx, out, rng = Math.random) {
     const lp = (f, q = 0.7) => { const f1 = H.filter('lowpass', f, q); nodes.push(f1); return f1; };
     const hp = (f, q = 0.7) => { const f1 = H.filter('highpass', f, q); nodes.push(f1); return f1; };
     if (kind === 'leaves') { const a = hp(1800), b = lp(7000), flutter = H.gain(1); nodes.push(flutter); H.chain(n, a, b, flutter, env); const [o, g] = lfoTo(flutter.gain, 0.31, 0.35, t, tEnd, 3); nodes.push(o, g); const [o2, g2] = lfoTo(flutter.gain, 0.13, 0.25, t, tEnd, 3); nodes.push(o2, g2); last = o2; }
-    else if (kind === 'wind' || kind === 'air') { const hot = kind === 'wind'; const f = hot ? lp(420, 0.9) : bp(1200, 0.6); nodes.push(f); H.chain(n, f, env); const [o, g] = lfoTo(f.frequency, hot ? 0.07 : 0.11, hot ? 260 : 300, t, tEnd, 4); nodes.push(o, g); const [o2, g2] = lfoTo(env.gain, hot ? 0.07 : 0.09, level * 0.5, t + 2, tEnd, 4); nodes.push(o2, g2); last = o2; }
+    else if (kind === 'wind' || kind === 'air') { const hot = kind === 'wind'; const f = hot ? lp(420, 0.5) : bp(1200, 0.6); nodes.push(f); H.chain(n, f, env); const [o, g] = lfoTo(f.frequency, hot ? 0.07 : 0.11, hot ? 260 : 300, t, tEnd, 4); nodes.push(o, g); const [o2, g2] = lfoTo(env.gain, hot ? 0.07 : 0.09, level * 0.5, t + 2, tEnd, 4); nodes.push(o2, g2); last = o2; }
     else if (kind === 'water') { const f = bp(600, 0.8); nodes.push(f); H.chain(n, f, env); const [o, g] = lfoTo(f.frequency, 0.2, 180, t, tEnd, 2); nodes.push(o, g); last = o; }
     else if (kind === 'crickets') { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 4300 + rng() * 300; const pulse = H.gain(0.5); nodes.push(o, pulse); const [p, pg] = lfoTo(pulse.gain, 24 + rng() * 4, 0.5, t, tEnd, 0.5); nodes.push(p, pg); o.connect(pulse); pulse.connect(env); o.start(t); o.stop(tEnd); const [o2, g2] = lfoTo(env.gain, 0.5, level * 0.45, t + 2, tEnd, 2); nodes.push(o2, g2); last = o2; }
     else if (kind === 'crowd') { const f = lp(300, 0.8); nodes.push(f); H.chain(n, f, env); const [o, g] = lfoTo(env.gain, 3.1, level * 0.3, t + 2, tEnd, 2); nodes.push(o, g); const [o2, g2] = lfoTo(f.frequency, 0.9, 90, t, tEnd, 2); nodes.push(o2, g2); last = o2; }

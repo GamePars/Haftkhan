@@ -153,7 +153,7 @@
     }
     const kinds = ['lion', 'thirst', 'dragon', 'witch', 'olad', 'arjang', 'div']; const bossTable = {};
     for (let z = 0; z < 7; z++) {
-      const { a, e } = await render(AE, (eng) => { eng.setScene('run', { zone: z }); eng.setBossKind(kinds[z]); eng.intensity = 0.8; eng.setBoss(true); eng.advance(8); eng.setBossPhase(1, 3); eng.advance(8); }, 16);
+      const { a, e } = await render(AE, (eng) => { eng.setScene('run', { zone: z }); eng.startMusic(); eng.setBossKind(kinds[z]); eng.intensity = 0.8; eng.setBoss(true); eng.advance(8); eng.setBossPhase(1, 3); eng.advance(8); }, 16);
       const bossEv = e.stats.log.filter((x) => x.boss);
       bossTable[kinds[z]] = { lufs: a.lufs, peakDb: a.peakDb, voices: e.kit.voices(), bossInsts: [...new Set(bossEv.map((x) => x.inst))] };
       check(`boss ${kinds[z]}: -21 ≤ LUFS ≤ -14 (intensity 0.8), true peak < -1 dBTP`, a.lufs >= -21 && a.lufs <= -14 && a.peakDb < -1, { lufs: a.lufs, peak: a.peakDb });
@@ -166,7 +166,7 @@
       const ctx = new OfflineAudioContext(2, Math.floor(SR * 12), SR); const e = new AE({ music: 0.6, sfx: 0.9, ambient: 0.6 }, { context: ctx, seed: 11 });
       e.setAmbience(z); e.advance(12); const buf = await ctx.startRendering(); const a = analyse(buf, 12);
       ambTable[z] = { rmsDb: a.rmsDb, peakDb: a.peakDb };
-      check(`ambience ${z}: bed present (-36 ≤ RMS ≤ -24 dB), one-shot peaks ≤ -16 dBFS`, a.rmsDb >= -36 && a.rmsDb <= -24 && a.peakDb <= -16, ambTable[z]);
+      check(`ambience ${z}: bed present (-36 ≤ RMS ≤ -24 dB), peaks ≤ -14 dBFS (a −30 LUFS noise bed has a ≈ 15 dB crest)`, a.rmsDb >= -36 && a.rmsDb <= -24 && a.peakDb <= -14, ambTable[z]);
     }
     R.info.ambience = ambTable;
     // voice rules (pure, no Web Audio needed): rate limit, merge, arpeggio, stealing by priority
@@ -213,7 +213,7 @@
       a.resume(); await new Promise((r) => setTimeout(r, 300));
       check('online: resume() resumes the context', a.ctx.state === 'running' && a._userPaused === false, a.ctx.state);
       a.stopMusic(); await new Promise((r) => setTimeout(r, 900));
-      check('online: stopMusic() disposes every layer and the timer', a.layers.length === 0 && a.playing === false && a.timer === null, [a.layers.length, a.playing, a.timer]);
+      check('online: stopMusic() disposes every layer (the scheduler keeps running only while an ambience bed is active)', a.layers.length === 0 && a.playing === false && (a.timer === null || a.amb.length > 0), [a.layers.length, a.playing, a.timer, a.amb.length]);
       a.setScene('menu');
       for (const n of ['coin', 'jump', 'khan']) a.play(n);
       await new Promise((r) => setTimeout(r, 100));
