@@ -30,7 +30,7 @@ export const DIRECTORS = {
   lion: {
     start(g, enc) {
       const a = g.actor('lion'); a.group.visible = true; a.group.position.set(7.2, 0, -16); a.group.rotation.set(0, -Math.PI / 2, 0);
-      g.weak('lion', 'body', 0, 1.15, 0.3, '#ffd34d', 1.4);
+      g.weak('lion', 'body', 0, 1.15, 0.4, '#ffd34d', 1.8);
       enc.next = 1.4; enc.extra.pounce = null; enc.extra.feinted = 0;
     },
     update(g, enc, dt) {
@@ -62,7 +62,7 @@ export const DIRECTORS = {
         if (p && !p.active && !p.struck) { enc.extra.pounce = null; enc.next = 1.4; } // pounce removed without a successful aid → try again
         if (!enc.extra.pounce && enc.next <= 0) {
           enc.extra.pounce = g.spawnObstacle('pounce', g.lane, -34, { zone: 0, bossAttack: true, timed: 'aid', vz: 2 });
-          a.group.visible = false; g.audio.play('roar'); g.weakOn('lion', false);
+          a.group.visible = false; g.audio.play('roar'); g.weakOn('lion', true); // the lion's flank glows: the target of Rakhsh's strike
           g.coachOnce('trial_aid', { gesture: 'tap', title: 'شیر به رخش می‌جهد', sub: 'چون «یاری رخش!» روشن شد، لمس کن' }, 2.8, 1.4);
         }
         if (enc.windows.aid > 0) g.weakOn('lion', true);
@@ -131,7 +131,7 @@ export const DIRECTORS = {
   dragon: {
     start(g, enc) {
       g.world.setMood('dark', 0.62); const a = g.actor('dragon'); a.group.visible = true; a.group.position.set(0, 5.2, -24); a.group.rotation.set(0, 0, 0);
-      g.weak('dragon', 'neck_1', 1.05, 0.15, 0.1, '#ff9a3c', 1.9); enc.next = 1.6; enc.extra.dives = 0;
+      g.weak('dragon', 'neck_1', 1.15, 0.1, 0.2, '#ffb347', 2.8); enc.next = 1.6; enc.extra.dives = 0;
     },
     update(g, enc, dt) {
       tickPhase(g, enc);
@@ -161,7 +161,7 @@ export const DIRECTORS = {
           enc.attacks = (enc.attacks || 0) + 1;
         }
       }
-      if (enraged && enc.windows.counter > 0) g.weakOn('dragon', true);
+      if (enraged) g.weakOn('dragon', enc.windows.counter > 0); // the shoulder spot glows exactly while the window lives
     },
     onPass(g, enc, slot) {
       if (slot.challengeEvent !== 'clean_evasion') return;
@@ -246,7 +246,7 @@ export const DIRECTORS = {
 
   // ---------------------------------------------------------------- خان پنجم — اولاد (lassos and the two-stage capture)
   olad: {
-    start(g, enc) { const a = g.actor('olad'); a.group.visible = true; a.group.position.set(7.2, 0, -14); a.group.rotation.set(0, -Math.PI / 2, 0); g.weak('olad', 'body', 0, 0.6, 0.5, '#ffd34d', 1.3); enc.next = 1.4; },
+    start(g, enc) { const a = g.actor('olad'); a.group.visible = true; a.group.position.set(7.2, 0, -14); a.group.rotation.set(0, -Math.PI / 2, 0); g.weak('olad', 'body', 0, 0.6, 0.6, '#ffd34d', 1.7); enc.next = 1.4; },
     update(g, enc, dt) {
       tickPhase(g, enc);
       const a = g.actor('olad'), ph = phaseOf(enc);
@@ -298,11 +298,12 @@ export const DIRECTORS = {
 
   // ---------------------------------------------------------------- خان ششم — ارژنگ دیو (army, duel, spears)
   arjang: {
-    start(g, enc) { const a = g.actor('arjang'); a.group.visible = true; a.group.position.set(7.2, 0, -16); a.group.rotation.set(0, -Math.PI / 2, 0); g.weak('arjang', 'body', 0, 0.9, 0.6, '#ff9a3c', 1.5); enc.next = 1.5; enc.extra.morale = 3; },
+    start(g, enc) { const a = g.actor('arjang'); a.group.visible = true; a.group.position.set(7.2, 0, -16); a.group.rotation.set(0, -Math.PI / 2, 0); g.weak('arjang', 'body', 0, 0.9, 0.7, '#ff9a3c', 1.9); enc.next = 1.5; enc.extra.morale = 3; },
     update(g, enc, dt) {
       tickPhase(g, enc);
       const a = g.actor('arjang'), ph = phaseOf(enc);
       g.animateActor('arjang', dt, { run: enc.charging, tired: ph === 'spears' });
+      if (ph === 'duel') g.weakOn('arjang', enc.windows.counter > 0);
       if (enc.charging) { enc.chargeT -= dt; if (enc.chargeT <= 0) { enc.charging = false; enc.next = ph === 'duel' ? 2.6 : 1.4; a.group.visible = ph !== 'army'; } }
       if (enc.next > 0 || enc.charging) return;
       const w = wave(enc);

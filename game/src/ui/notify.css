@@ -105,3 +105,8 @@ body.reduced-motion #nb-coach .coach-gesture svg, body.reduced-motion #nb-prompt
 @media (max-width: 520px) { .nb-title { font-size: 1.65rem; } }
 
 #notify.coaching ~ #hud #hints, body:has(#notify.coaching) #hints { opacity: 0 !important; }
+
+/* ---------- 2.3 HUD audit: 13 px floor for in-run text ---------- */
+.nb-sub { font-size: max(.86rem, 13px); }
+.nb-text { font-size: max(.95rem, 13px); }
+.coach-body span { font-size: max(.84rem, 13px); }

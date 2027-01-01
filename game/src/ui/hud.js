@@ -130,13 +130,13 @@ export const HUD = {
       el['trial-pips'].innerHTML = phase.required > 1 && phase.required <= 8 ? Array.from({ length: phase.required }, (_, i) => '<i class="' + (i < b.progress ? 'on' : '') + '"></i>').join('') : '';
       el['trial-pips'].classList.toggle('hidden', !(phase.required > 1 && phase.required <= 8));
     }
-    // boss HP: one segment per phase (width ∝ required); the current one drains with the phase progress
+    // boss HP: one segment per phase (width ∝ required); the current one drains with the phase progress (done phases are empty, later ones full)
     const hp = bossHp(b);
     const hpKey = hp.segments.map((s) => s.filled ? 1 : 0).join('') + ':' + hp.current;
     if (this._hpKey !== hpKey || !el['boss-hp'].children.length) {
       this._hpKey = hpKey;
       if (el['boss-hp'].children.length !== hp.segments.length) el['boss-hp'].innerHTML = hp.segments.map(() => '<i><b></b></i>').join('');
-      hp.segments.forEach((s, i) => { const seg = el['boss-hp'].children[i]; seg.classList.toggle('now', i === hp.current); seg.firstChild.style.width = Math.round(s.frac * 100) + '%'; });
+      hp.segments.forEach((s, i) => { const seg = el['boss-hp'].children[i]; seg.classList.toggle('now', i === hp.current); seg.style.flex = s.frac.toFixed(4); seg.firstChild.style.width = Math.round((1 - s.filled) * 100) + '%'; }); // segment width ∝ required; the fill is the boss's remaining HP in that phase (drains to 0)
       el['boss-chips'].innerHTML = hp.chips.map((c, i) => '<span class="bchip' + (i === hp.current ? ' now' : i < hp.current ? ' done' : '') + '">' + c + '</span>').join('');
       el.trial.classList.toggle('last-phase', hp.current === hp.segments.length - 1);
     }

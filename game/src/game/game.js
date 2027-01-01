@@ -23,6 +23,7 @@ import { UI } from '../ui/ui.js';
 import { HUD } from '../ui/hud.js';
 import { Notify } from '../ui/notify.js';
 import { Platform } from '../platform/platform.js';
+import { TREASURE } from '../ui/content.js';
 import { APP_VERSION } from '../config.js';
 
 const HERO_HALF_W = 0.5, HERO_HALF_D = 0.75;
@@ -30,6 +31,7 @@ const JUMP_V = 10.6, G_UP = 26, G_DOWN = 34;
 const FLY_Y = 5.5, DESCENT = 1.4;
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _m = new THREE.Matrix4(), _zero = new THREE.Vector3(0, 0, 0);
 const zi0 = (g) => Math.max(0, g.khan);
+const relicName = (id) => TREASURE.find((t) => t.id === id)?.name || id; // treasury names belong to the content stream
 const CAUSE_BY_ZONE = ['lion', 'thirst', 'dragon', 'witch', 'olad', 'arjang', 'div'];
 const BESTIARY_BY_ZONE = ['lion', 'mirage', 'dragon', 'witch', 'olad', 'arjang', 'div'];
 
@@ -605,7 +607,7 @@ export class Game {
     this.store.update((s) => {
       s.stats['boss' + zone] = (s.stats['boss' + zone] || 0) + 1;
       s.records.bossesDefeated++;
-      if (!s.treasure.includes(def.treasure)) { s.treasure.push(def.treasure); this.platform.event('collection_discover', { kind: 'treasure', id: def.treasure }); this.deferUnlock('star', 'یادگار تازه در گنجینه: ' + (def.treasureName || def.treasure)); }
+      if (!s.treasure.includes(def.treasure)) { s.treasure.push(def.treasure); this.platform.event('collection_discover', { kind: 'treasure', id: def.treasure }); this.deferUnlock('star', 'یادگار تازه در گنجینه: ' + relicName(def.treasure)); }
       if (this.mode === 'campaign') applyCampaignResult(s, zone, true);
     });
     this.bonus += 250;
@@ -629,7 +631,7 @@ export class Game {
     this.store.update((s) => {
       s.stats['boss' + zone] = (s.stats['boss' + zone] || 0) + 1;
       s.records.bossesDefeated++;
-      if (!s.treasure.includes(b.def.treasure)) { s.treasure.push(b.def.treasure); this.platform.event('collection_discover', { kind: 'treasure', id: b.def.treasure }); this.deferUnlock('star', 'یادگار تازه در گنجینه: ' + (b.def.treasureName || b.def.treasure) + (RELIC_PERKS[b.def.treasure] ? ' — ' + RELIC_PERKS[b.def.treasure].desc : '')); }
+      if (!s.treasure.includes(b.def.treasure)) { s.treasure.push(b.def.treasure); this.platform.event('collection_discover', { kind: 'treasure', id: b.def.treasure }); this.deferUnlock('star', 'یادگار تازه در گنجینه: ' + relicName(b.def.treasure) + (RELIC_PERKS[b.def.treasure] ? ' — ' + RELIC_PERKS[b.def.treasure].desc : '')); }
       if (this.mode === 'campaign') applyCampaignResult(s, zone, true);
     });
     this.bonus += 250;
@@ -678,7 +680,7 @@ export class Game {
   }
   /** the «راه» choice: two cards while the ride is still calm; time is slowed, the safe path is taken after 6 s */
   openChoice() {
-    this.choiceT = 6;
+    this.choiceT = 4; // slowed game seconds (~9 s real time) before the safe path is taken by default
     HUD.choice(PATH_CHOICE, (id) => this.pickPath(id));
   }
   pickPath(id) {
