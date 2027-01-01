@@ -1,0 +1,157 @@
+# Haft Khan 2.3.0 — Gameplay Depth & Game Feel (GAMEPLAY_2.3)
+
+Design document for the **gameplay** stream. Source of truth for the implementation in `game/src/game/*`,
+`game/src/entities/*`, `game/src/ui/hud.*`, `notify.*`. Story: `docs/research/haft-khan-shahnameh.md`
+(every mechanic below names its verse). Engineering contracts: `ART_UX_BIBLE_2.2.md` §7–§8 (unchanged; additions only).
+
+Owner's brief (translated): deeper, longer, more varied gameplay that is **not** padding; each boss fight a
+separate, memorable experience with phases, signature mechanics, visible weak points and clear feedback; every
+input must lead to a visible action (the dragon counter bug); rewards with clear value; a gradual difficulty
+curve that stays forgiving for young players.
+
+---
+
+## 0. What changes at a glance
+
+| Area | 2.2.0 | 2.3.0 |
+|---|---|---|
+| Trial interaction | tap → instant progress text | **action chain**: Rostam winds up → projectile/light travels → impact burst → boss flinch → floating damage → hit-stop + shake → success/fail card |
+| Boss feedback | trial strip (objective + pips + timer) | + **boss HP bar with phase segments**, phase chips with names, **weak-point marker** on the boss, ability cooldown ring(s), numeric timer under 10 s |
+| Boss design | 1–3 phases, one pattern per phase | 3 phases each + **finisher**; feints, forks, double lassos, moving veils, morale meter, torch-lit darkness (table in §2) |
+| Campaign | 7 × 400 units, identical ride structure | per-khan length **380 → 560**, ride filled with **side objective, environmental event, 3 hidden fragments, one narrative puzzle, a «راه» choice** |
+| Rewards | 12 blessings, 6 skills, 6 upgrades | +4 blessings, +2 skills, **relic perks** (permanent), new missions for the new systems, plain-Persian values everywhere |
+| Timing | tap any time inside the window | **timing grade** عالی / خوب / دیر (and miss) — points and damage scale |
+| Pacing (bot, no traffic) | campaign 205 s; trials 10–31 s | see §7 (measured) |
+
+Difficulty curve (windows / telegraphs): khan 1–2 generous, khan 3–4 standard, khan 5–6 tighter, khan 7 mastery.
+Kid-friendly rule kept: a mistake inside a trial is never instantly fatal until the last phase; lives / revive untouched.
+
+---
+
+## 1. Game feel core — the action chain (`game/feel.js`, pure + unit-tested)
+
+Every trial interaction is the same **seven-link chain**, so the player always sees *what their input did*:
+
+1. **Input** — tap inside a live window (or a timed pickup). The grade is fixed here: `gradeTiming(t, window)` →
+   `عالی` (first 35 % of the window), `خوب` (35–75 %), `دیر` (75–100 %, still lands, half points).
+2. **Hero action** — Rostam winds up (anticipation 0.14 s: torso twists, mace arm drawn back) and strikes
+   (follow-through 0.3 s). For Rakhsh's aid the horse **rears** (front legs up, 0.18 s) and lunges.
+   Poses live in `hero.js` (`react: 'strike' | 'throw' | 'rear'`, `actT`, `actK` 0..1).
+3. **Projectile / effect** — a glowing bolt (mace head, lasso ring, light) leaves the hero's hand and travels to
+   the weak point in ~0.25 s with a trail; a light ring expands for «نامِ یزدان».
+4. **Impact** — `world.burst` (24–32 shards) + flash sprite + expanding ring at the weak point.
+5. **Enemy reaction** — flinch: `hitT` shake, knock-back (0.4 m, eased back), scale pulse; the weak-point sprite
+   flares white. Defeat = the boss turns into black smoke (research §6.2: no gore) and drops its relic.
+6. **Damage indicator** — a floating Persian numeral «−۱» in the HUD layer (DOM, pooled), the HP segment drains.
+7. **Hit-stop + shake** — 75 ms at 12 % time (90 ms for finishers), camera shake through the existing
+   `settings.shake` / `reducedMotion` path; haptic 18 ms; audio `hit` / `hitBig` / `weakpoint`.
+8. **Result** — success card (`Notify.banner`, tone by grade) or fail: the prompt ring **closes and turns red**
+   (`Notify.promptMiss`), «دیر شد!» / «از دست شد» with the reason, audio `miss`.
+
+Misses are always visible: expired window → red ring + miss card; wrong lane in a fork → mirage splash; wrong
+cup → violet puff. Nothing happens silently.
+
+Chain timing constants (`feel.js`): `WINDUP 0.14 · FLIGHT 0.25 · IMPACT 0.10 · RECOVER 0.30 · HITSTOP 0.075 ·
+HITSTOP_BIG 0.09 · TIME_SCALE 0.12`. Under `reducedMotion` the hit-stop is 40 ms and shake 0.
+
+---
+
+## 2. Boss redesign — one memorable fight per khan
+
+Weak-point markers are pulsing sprites attached to the boss rig (visible only while a window is live). The HP
+bar is derived from encounter progress (`bossHp(enc)`): one segment per phase, width ∝ `required`.
+
+| خان / boss | Behaviour pattern | Phases (event × required) | Signature mechanic | Weak point | Special attack | Feedback | Win / lose |
+|---|---|---|---|---|---|---|---|
+| ۱ شیرِ بیشه (sh5#18–19 — *Rakhsh* kills the lion) | ambush charger on a telegraphed lane; then stalks from the reeds | `ambush` clean_evasion ×3 → `stalk` clean_evasion ×2 → `aid` timed_aid ×1 | **feint**: the telegraph marks a lane, the lion re-aims once mid-charge (re-marked by Rakhsh) | lion's flank (sprite) when it pounces | pounce on Rakhsh: timed «یاری رخش» window | Rakhsh snort + lane chevrons; on aid: rear → lunge → impact → lion flinch, black smoke | win: timed_aid (Rakhsh's strike); lose: timeout (a missed pounce = stumble, never fatal before phase 3) |
+| ۲ تشنگی (sh6#12–17 — the sheep leads to the spring) | heat bar; real drops vs mirages (wobble tell); the sheep runs ahead | `spring` water_collected ×3 (each behind a **fork**) | **3 forks**: two lanes, the sheep takes the right one; wrong lane = mirage sand (−12 thirst); **shade spots** under cypresses cool +10 | — (no HP bar: the thirst bar is the boss) | heat: the bar drains faster in the trial | sheep bleat (`event`), turquoise lane cue on the sheep's lane, splash burst on a real drop | win: 3 real drops; lose: thirst 0 or timeout only |
+| ۳ اژدها (sh7#21, #40–41 — fire; Rakhsh tears the shoulder) | night; fire breath on telegraphed lanes; then dives | `ambush` clean_evasion ×2 → `fire` clean_evasion ×3 → `counter` clean_counter ×3 | **dive → counter**: after a clean pass of the dive the shoulder spot glows and a counter window opens; enraged: fire + dive alternate, windows 0.15 s shorter | **shoulder spot** (sprite on the wing root) | fire breath (1 lane → 2 lanes), dive (narrow, faster) | full action chain per counter (mace bolt → shoulder → flinch → «−۱»); phase banner «اژدها خشمگین شد»; finisher: **Rakhsh rears and tears the shoulder** (2.2 s), dragon → black smoke, banner | win: 3 clean counters; lose: timeout; fire hits are stumbles |
+| ۴ زنِ جادو (sh8#26–29 — the name of Yazdan breaks the spell) | one real obstacle + illusions per wave; «نامِ یزدان» reveals (cooldown) | `veil` true_illusion ×3 → `revealed` true_illusion ×2 → `veils` true_illusion ×2 | **double illusions** (every lane looks blocked), **moving veils** (the real obstacle shifts lane once at 30 m) | the real obstacle (gold marker after reveal) | the golden cup trap: a fake power-up that is a mirage | reveal ring + shatter bursts; hag form from phase 2; finisher: dagger chain | win: 7 illusions seen through; lose: timeout |
+| ۵ اولاد (sh9#93 — Rostam's lasso) | lasso high / low; double lassos; capture | `lasso` lasso_evaded ×3 → `lasso2` lasso_evaded ×2 → `capture` lasso_capture ×2 | **two-stage capture**: the lasso lands, Olad struggles, a second window «محکم کن!» | Olad's chest (sprite) while the capture window is live | double lasso (low then high 0.55 s apart) | whoosh + rope mesh; impact ring on Olad; struggle shake | win: both capture stages; lose: timeout |
+| ۶ ارژنگ دیو (sh10#4–6 — dawn charge, the army flees) | army charges with one gap; duel charges; spears | `army` clean_charge ×3 → `duel` fatigue_strike ×2 → `spears` clean_evasion ×2 | **morale meter**: each clean gap breaks the army (fewer / slower chargers, banners droop) | Arjang's chest while fatigued | telegraphed spear volley (two lanes, one gap, faster) | roar + red chevrons; morale chip in the HUD; finisher: strike chain → Arjang → black smoke, soldiers flee | win: 2 fatigue strikes + 2 spear dodges; lose: timeout |
+| ۷ دیو سپید (sh11#17–36 — dark cave, dagger) | boulders; guard walls with one open lane; the mace | `cave` clean_evasion ×3 → `guard` clean_evasion ×2 → `finale` finale_strike ×1 | **torchlight**: lit torches collected in the cave lift the darkness step by step (`world.setMood`) | the millstone guard (sprite) while the finale window is live | boulder rain, wall waves | ember bursts; finisher = the existing victory fall + the chain | win: finale strike; lose: timeout |
+
+Common: a phase change plays `audio.setBossPhase?.(n, total)`, `audio.play('phase')`, a phase chip animation and
+a short banner with the phase name; every boss defeat plays `audio.stinger?.('bossDown')`.
+
+---
+
+## 3. Longer, richer campaign (`game/events.js`, pure + seeded + unit-tested)
+
+Per-khan length: `KHAN_LEN = [380, 410, 440, 470, 500, 530, 560]` (the trial reserves the last 150 units).
+The ride is filled with content, never with empty road:
+
+- **«راه» choice at khan start** — two cards, time slowed to 0.45×, auto-picks the safe path after 6 s:
+  «راهِ زر» (+40 % coins this khan, one extra environmental event) or «راهِ امن» (telegraphs +0.4 s, fragments
+  and puzzle targets glow brighter).
+- **Side objective** (one per khan, seeded from run seed × khan × lap), shown as a HUD chip with progress and
+  resolved when the trial is won: `coins` (۷ سکهٔ طلایی…), `clean` (تا نیمهٔ خان بی‌برخورد بمان), `jumps`
+  (سه پرشِ دقیق پشت‌سرهم), `ducks`, `dodge`, `perfect` (یک پنجرهٔ عالی), `fragments` (هر سه یادگار).
+  Reward 60–140 coins (table in §5), paid on trial victory.
+- **Environmental events** (one or two per ride, telegraphed 2 s ahead, each with its own audio cue):
+  rockslide detour (khan 3, 7: two lanes blocked, boulders tumble), sandstorm (khan 2: fog closes in, lane cues
+  brighter), fire whirl (khan 3: a slow fire column crossing lanes), spore clouds (khan 4: haze + extra
+  illusions), banner gates (khan 5: ride through the marked gate for coins), ember rain (khan 6: telegraphed
+  ember spots), ice patches (khan 7: lane changes slide/overshoot for 4 s).
+- **Collectibles** — 3 hidden «یادگار» fragments per khan (golden shard, slightly off the coin lines; one needs
+  a jump). Saved additively in `save.fragments['k<zone>-<i>']`; all three → a deferred feed item (the treasury
+  note itself belongs to the content stream).
+- **Narrative puzzle** (one per khan, optional, soft-fail): campfires in order (۱), sheep forks (۲), three neighs
+  timed taps (۳), the real cup among three (۴), the banner path in order (۵), three war-cries timed taps (۶),
+  braziers in order = torches (۷). Reward 80 coins + 120 score; `puzzleOk` / `puzzleBad` cues.
+
+---
+
+## 4. HUD additions (`hud.js` / `hud.css`)
+
+- Boss HP bar under the trial strip: segments per phase, segment drains with `bossHp(enc).hp`, phase chips with
+  the phase name (current highlighted), timer text «۸ ث» when < 10 s (ring turns red, already `urgent`).
+- Weak-point sprite on the boss model (world), pulsing while a window is live.
+- Ability ring: generic multi-ability (`HUD.ability({ id, frac, ready, name, color })`); «نامِ یزدان» keeps its ring.
+- Side-objective chip (bottom-start): icon + «۳ / ۷» progress; flashes gold when complete.
+- Damage popups and grade chips in a pooled DOM layer; `backdrop-filter` removed from hud.css (rule 3).
+
+---
+
+## 5. Rewards & progression — numbers
+
+Upgrades (unchanged values, plain-Persian descriptions): پرِ سیمرغ ۶/۷/۸ ثانیه پرواز · گرز گاوسر ۵/۶/۷ ثانیه ·
+جام جم ۸/۱۰/۱۲ ثانیه · تیزش تاخت ۳/۵٫۵/۸ ثانیه · جانِ رستم ۰/۱/۲ · گنجینهٔ زر +۰/۱۰/۲۰٪ سکه.
+
+New blessings (`run-systems.js`): «سایهٔ سرو» thirst −35 % (survival) · «چشمِ عقاب» perfect window ×1.5 and
++0.15 s (skill) · «رازِ نقش‌ونگار» puzzles & fragments marked (exploration) · «آتشِ شکار» aid windows +0.3 s (rakhsh).
+New Rakhsh skills: «ردِ رخش» (bond 3, fragments glow on the road) · «خروش» (bond 4, +0.4 s warnings).
+
+Relic perks (permanent, additive, `RELIC_PERKS`): دندانِ شیر +5 % coins · قطرهٔ چشمه thirst −10 % ·
+نشان اژدهاکش +0.1 s counter windows · جامِ زرین +5 % coins · کمندِ اولاد +0.1 s capture windows ·
+نعرهٔ سپاه‌شکن +10 score per dodge · سه قطرهٔ خون +5 % coins.
+
+Missions: daily «۵ یادگار جمع کنید», «۲ هدفِ جانبی کامل کنید», «یک معما بگشایید»; journey «۱۲ یادگار»,
+«۱۰ هدفِ جانبی», «هر هفت معما».
+
+---
+
+## 6. Contracts (additions only)
+
+- HUD: `HUD.bossBar(null)` semantics kept; new `HUD.damage()`, `HUD.sideObjective()`, `HUD.choice()`.
+- Notify: new `promptMiss()`, `banner` tones reused.
+- Audio (optional chaining): `play('hit'|'hitBig'|'weakpoint'|'miss'|'phase'|'collect'|'puzzleOk'|'puzzleBad'|`
+  'event'|'chestOpen'|'equip'|'shield')`, `setBossPhase?.(n, total)`, `stinger?.(…)`, `setAmbience?.(zone|null)`,
+  `setScene?.('end')`.
+- Save: `fragments` (object, default `{}`), `stats.fragments`, `stats.sideObjectives`, `stats.puzzles` — all
+  read with `?? 0`; `SAVE_VERSION` stays 4.
+- Summary (`UI.over`): new optional fields `sideObjectives`, `fragments`, `puzzles` (counts) — additive.
+- Telemetry: new events `side_objective`, `env_event`, `fragment_collect`, `puzzle`, `timing_grade`,
+  `boss_phase`, `boss_finisher`; existing names unchanged.
+
+---
+
+## 7. QA & evidence
+
+- Unit (`node --test`): `feel.test.js`, `events.test.js`, boss-rules additions (HP, grades, phases), progression additions.
+- Browser: `t_feel.js` (dragon counter chain: projectile, burst, popup text, HP change, hit-stop), `t_bosses.js`
+  (each boss: phases reachable, win/lose, screenshots at telegraph / window / impact / phase change / victory),
+  `t_events.js` (side objectives, fragments, puzzles resolve and reward), plus the existing `t_e2e`, `t_hud`,
+  `t_traffic4`, `t_soak`, `t_budget`.
+- Pacing measured with `hk.step` and the e2e bot: seconds per khan before/after and a full-campaign estimate
+  (numbers in the final report).
