@@ -1487,6 +1487,11 @@ export class Game {
   // ------------------------------------------------------------------ actors & camera
   animateActors(dt) {
     const running = this.state === 'running';
+    // The home showcase (and the blessing sheet opened from it) shows Rostam alone: the chaser and every trial actor stay
+    // hidden until a run starts — selectBlessing() brings the Div in with its run-start reveal (divMode 'near').
+    const showcase = this.state === 'menu' || (this.state === 'blessingSelect' && !this.midRun);
+    this.div.group.visible = !showcase;
+    if (showcase) for (const k in this.actors) this.actors[k].group.visible = false;
     const inv = this.invT > 0, grace = this.graceT > 0;
     const lowFlash = this.store.data.settings.lowFlash;
     const aura = inv ? (lowFlash ? 0.18 : 0.32) : grace ? (Math.sin(this.t * 28) > 0 ? 0.28 : 0.04) : 0;

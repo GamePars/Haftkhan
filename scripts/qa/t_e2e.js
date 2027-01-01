@@ -15,6 +15,7 @@
     if (G.state !== 'running') return;
     if (G.windowPrompt) { G.tap(); return; }
     const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer);
+    const softLanes = solid.filter((q) => q.soft && q.z > -70 && q.z < 3).map((q) => q.lane); // 2.3 fire whirls only stumble, but a player steers around them
     const blocking = (l, from, to) => solid.some((s) => s.kind === 'full' && s.lane === l && (s.z + s.len / 2) > from && (s.z - s.len / 2) < to);
     const ttc = (o) => (-o.z - o.len / 2 - 0.75) / Math.max(1, G.speed + (o.vz || 0));
     // ---- witch trial: step out of the real lane into an adjacent illusion (both other lanes are illusions)
@@ -49,19 +50,20 @@
       const waterLane = G.thirstActive ? (G.waters.filter((w) => w.active && !w.mirage && w.z > -56 && w.z < -2).sort((a, b) => b.z - a.z)[0]?.x ?? null) : null;
       const wl = waterLane === null ? -1 : [-2.3, 0, 2.3].indexOf(waterLane);
       const byWater = (a, b) => (wl >= 0 ? Math.abs(a - wl) - Math.abs(b - wl) : 0);
-      let cands = [0, 1, 2].filter((l) => pass0(l) && feasible(l, 1)).sort((a, b) => Math.abs(a - G.lane) - Math.abs(b - G.lane) || byWater(a, b));
+      let cands = [0, 1, 2].filter((l) => pass0(l) && feasible(l, 1)).sort((a, b) => softLanes.includes(a) - softLanes.includes(b) || Math.abs(a - G.lane) - Math.abs(b - G.lane) || byWater(a, b));
       if (!cands.length && !R0.blocked[G.lane] && reach(G.lane)) cands = [G.lane];
       if (!cands.length) cands = [0, 1, 2].filter(pass0).sort((a, b) => depth(b, 1) - depth(a, 1) || Math.abs(a - G.lane) - Math.abs(b - G.lane));
       if (cands.length) target = cands[0];
       else if (R0.blocked[G.lane] && t0 > 0 && t0 < 0.25 && G.fly <= 0 && G.y < 1 && !fairness.samples.some((x) => Math.abs(x.t - G.t) < 1)) { fairness.impossible++; if (fairness.samples.length < 5) fairness.samples.push({ trace: (fairness.trace || []).slice(-30), x: +G.x.toFixed(2), t: +G.t.toFixed(1), zone: G.khan, lane: G.lane, t0: +t0.toFixed(2), rows: live.map((r) => r.blocked.map((b) => (b ? 'X' : '.')).join('') + '@' + r.z.toFixed(0) + '/' + r.len), slots: solid.filter((s) => s.z > -60 && s.z < 8).map((s) => s.kind + '@' + s.lane + ':' + s.z.toFixed(0) + '/' + s.len) }); }
     }
+    if (target === G.lane && softLanes.includes(G.lane)) { const alt = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2 && !softLanes.includes(l) && !solid.some((q) => q.kind === 'full' && q.lane === l && q.z > -45 && q.z < 3)); if (alt.length) target = alt[0]; } // no hard row ahead: still leave the fire whirl's lane
     if (target !== G.lane) { if (target < G.lane) G.left(); else G.right(); return; }
     // ---- jump / duck for passable obstacles in the lane (time-to-contact based)
     const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
     const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
-    const s = mine[0];
-    if (s && s.kind === 'high' && s.z < 1 && ttc(s) < 0.7) G.duck();
+    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane)
+    if (s && s.z < 1 && ttc(s) < 0.7) G.duck();
     // ---- thirst: steer to real water as soon as one is in reach; never step into a lane where an obstacle is about to land, never sit in a mirage's lane
     if (G.thirstActive && !mine.length) {
       const laneOf = (w) => [-2.3, 0, 2.3].indexOf(w.x);

@@ -18,6 +18,7 @@
     if (G.windowPrompt) { G.tap(); return; }
     if (G.choiceT > 0 && G.zoneDist > 40) G.pickPath('safe');
     const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer && !s.ignore);
+    const softLanes = solid.filter((q) => q.soft && q.z > -70 && q.z < 3).map((q) => q.lane); // 2.3 fire whirls only stumble, but a player steers around them
     const ttc = (o) => (-o.z - o.len / 2 - 0.75) / Math.max(1, G.speed + (o.vz || 0));
     if (G.boss?.zone === 3) { const reals = solid.filter((s) => s.challengeEvent === 'real_obstacle' && s.z > -44 && s.z < 0); if (reals.some((r) => r.lane === G.lane)) { const adj = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2); const safe = adj.filter((l) => !reals.some((r) => r.lane === l)); const t = (safe.length ? safe : adj)[0]; if (t < G.lane) G.left(); else G.right(); } if (G.boss.extra.revealCd <= 0 && reals.length) G.tap(); return; }
     const rows = [];
@@ -30,12 +31,13 @@
     const within = (a, b, k) => Math.abs(a - b) <= k;
     const feasible = (lane, i) => { if (i >= live.length || i >= 3) return true; const k = steps(i); return [0, 1, 2].some((l) => within(l, lane, k) && !live[i].blocked[l] && feasible(l, i + 1)); };
     let target = G.lane;
-    if (live.length) { const R0 = live[0]; const t0 = T[0]; const reach = (l) => Math.abs(l - G.lane) <= Math.max(0, Math.floor((t0 - 0.05) / 0.2)); const pass0 = (l) => !R0.blocked[l] && reach(l); let cands = [0, 1, 2].filter((l) => pass0(l) && feasible(l, 1)).sort((a, b) => Math.abs(a - G.lane) - Math.abs(b - G.lane)); if (!cands.length && !R0.blocked[G.lane] && reach(G.lane)) cands = [G.lane]; if (!cands.length) cands = [0, 1, 2].filter(pass0); if (cands.length) target = cands[0]; }
+    if (live.length) { const R0 = live[0]; const t0 = T[0]; const reach = (l) => Math.abs(l - G.lane) <= Math.max(0, Math.floor((t0 - 0.05) / 0.2)); const pass0 = (l) => !R0.blocked[l] && reach(l); let cands = [0, 1, 2].filter((l) => pass0(l) && feasible(l, 1)).sort((a, b) => softLanes.includes(a) - softLanes.includes(b) || Math.abs(a - G.lane) - Math.abs(b - G.lane)); if (!cands.length && !R0.blocked[G.lane] && reach(G.lane)) cands = [G.lane]; if (!cands.length) cands = [0, 1, 2].filter(pass0); if (cands.length) target = cands[0]; }
+    if (target === G.lane && softLanes.includes(G.lane)) { const alt = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2 && !softLanes.includes(l) && !solid.some((q) => q.kind === 'full' && q.lane === l && q.z > -45 && q.z < 3)); if (alt.length) target = alt[0]; } // no hard row ahead: still leave the fire whirl's lane
     if (target !== G.lane) { if (target < G.lane) G.left(); else G.right(); return; }
     const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
     const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
-    const s = mine[0]; if (s && s.kind === 'high' && s.z < 1 && ttc(s) < 0.7) G.duck();
+    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane) if (s && s.z < 1 && ttc(s) < 0.7) G.duck();
     if (G.thirstActive && !mine.length && G.thirst < 95) { const w = G.waters.filter((x) => x.active && !x.mirage && x.z > -56 && x.z < -2).sort((a, b) => b.z - a.z)[0]; if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); if (wl !== G.lane) { if (wl < G.lane) G.left(); else G.right(); } } }
   }
   const startKhan = (k, mode = 'endless') => { G.startRun(mode, 0); G.selectBlessing(G.blessingOffer[0]); G.livesLeft = 99; G.freeRevives = 99; G.graceT = 1e9; G.startKhan = k; G.khan = -1; G.encounterDone = false; G.zoneDist = 0; step(2); };

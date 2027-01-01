@@ -16,6 +16,7 @@
     if (G.puzzlePrompt) { G.puzzleTap(); return; }
     if (G.windowPrompt) { G.tap(); return; }
     const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer && !s.ignore);
+    const softLanes = solid.filter((q) => q.soft && q.z > -70 && q.z < 3).map((q) => q.lane); // 2.3 fire whirls only stumble, but a player steers around them
     const ttc = (o) => (-o.z - o.len / 2 - 0.75) / Math.max(1, G.speed + (o.vz || 0));
     if (G.boss?.zone === 3) { const reals = solid.filter((s) => s.challengeEvent === 'real_obstacle' && s.z > -44 && s.z < 0); if (reals.some((r) => r.lane === G.lane)) { const adj = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2); const safe = adj.filter((l) => !reals.some((r) => r.lane === l)); const t = (safe.length ? safe : adj)[0]; if (t < G.lane) G.left(); else G.right(); } if (G.boss.extra.revealCd <= 0 && reals.length) G.tap(); return; }
     const rows = [];
@@ -28,12 +29,13 @@
     const within = (a, b, k) => Math.abs(a - b) <= k;
     const feasible = (lane, i) => { if (i >= live.length || i >= 3) return true; const k = steps(i); return [0, 1, 2].some((l) => within(l, lane, k) && !live[i].blocked[l] && feasible(l, i + 1)); };
     let target = G.lane;
-    if (live.length) { const R0 = live[0]; const t0 = T[0]; const reach = (l) => Math.abs(l - G.lane) <= Math.max(0, Math.floor((t0 - 0.05) / 0.2)); const pass0 = (l) => !R0.blocked[l] && reach(l); let cands = [0, 1, 2].filter((l) => pass0(l) && feasible(l, 1)).sort((a, b) => Math.abs(a - G.lane) - Math.abs(b - G.lane)); if (!cands.length && !R0.blocked[G.lane] && reach(G.lane)) cands = [G.lane]; if (!cands.length) cands = [0, 1, 2].filter(pass0); if (cands.length) target = cands[0]; }
+    if (live.length) { const R0 = live[0]; const t0 = T[0]; const reach = (l) => Math.abs(l - G.lane) <= Math.max(0, Math.floor((t0 - 0.05) / 0.2)); const pass0 = (l) => !R0.blocked[l] && reach(l); let cands = [0, 1, 2].filter((l) => pass0(l) && feasible(l, 1)).sort((a, b) => softLanes.includes(a) - softLanes.includes(b) || Math.abs(a - G.lane) - Math.abs(b - G.lane)); if (!cands.length && !R0.blocked[G.lane] && reach(G.lane)) cands = [G.lane]; if (!cands.length) cands = [0, 1, 2].filter(pass0); if (cands.length) target = cands[0]; }
+    if (target === G.lane && softLanes.includes(G.lane)) { const alt = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2 && !softLanes.includes(l) && !solid.some((q) => q.kind === 'full' && q.lane === l && q.z > -45 && q.z < 3)); if (alt.length) target = alt[0]; } // no hard row ahead: still leave the fire whirl's lane
     if (target !== G.lane) { if (target < G.lane) G.left(); else G.right(); return; }
     const mine = solid.filter((s) => (s.lane === G.lane || s.halfW > 2) && s.z > -40 && s.z < 1.5).sort((a, b) => b.z - a.z);
     const jd = mine.find((o) => (o.kind === 'low' || o.kind === 'boulder') && o.z < 0.5 && ttc(o) < 0.45 && ttc(o) > 0.05);
     if (jd) { G.jump(); return; }
-    const s = mine[0]; if (s && s.kind === 'high' && s.z < 1 && ttc(s) < 0.7) G.duck();
+    const s = mine.find((o) => o.kind === 'high'); // 2.3: the nearest *high*, not the nearest slot (a soft fire whirl can sit nearer in the lane) if (s && s.z < 1 && ttc(s) < 0.7) G.duck();
     if (G.thirstActive && !mine.length && G.thirst < 95) { const w = G.waters.filter((x) => x.active && !x.mirage && x.z > -56 && x.z < -2).sort((a, b) => b.z - a.z)[0]; if (w) { const wl = [-2.3, 0, 2.3].indexOf(w.x); if (wl !== G.lane) { if (wl < G.lane) G.left(); else G.right(); } } }
   }
   document.getElementById('btn-daily-close')?.click();
@@ -87,6 +89,13 @@
       if (k === 0) await snap('boss-' + tag + '-lion-7-defeat');
       step(2);
     }
+    G.toMenu(); step(0.2);
+    check('home: the chaser and every trial actor are hidden on the home showcase', G.div.group.visible === false && Object.values(G.actors).every((a) => !a.group.visible), { div: G.div.group.visible, actors: Object.values(G.actors).filter((a) => a.group.visible).length });
+    await snap('boss-' + tag + '-8-home');
+    G.startRun('campaign', 0); step(0.1);
+    check('home: hidden as well on the blessing sheet opened from home', G.state === 'blessingSelect' && G.div.group.visible === false, G.state);
+    G.selectBlessing(G.blessingOffer[0]); step(0.1);
+    check('home: a run start brings the chaser back for its run-start reveal', G.state === 'running' && G.div.group.visible === true && G.divMode === 'near', { div: G.div.group.visible, mode: G.divMode });
     G.toMenu();
   } catch (e) { R.errors.push('EXCEPTION: ' + (e && e.stack ? e.stack.split('\n').slice(0, 4).join(' | ') : String(e))); }
   R.pass = R.checks.filter((c) => c.ok).length; R.fail = R.checks.length - R.pass;

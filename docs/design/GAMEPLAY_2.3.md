@@ -81,13 +81,15 @@ a short banner with the phase name; every boss defeat plays `audio.stinger?.('bo
 Per-khan length: `KHAN_LEN = [380, 410, 440, 470, 500, 530, 560]` (the trial reserves the last 150 units).
 The ride is filled with content, never with empty road:
 
-- **«راه» choice at khan start** — two cards, time slowed to 0.45×, auto-picks the safe path after 6 s:
+- **«راه» choice at khan start** — two cards, time slowed to 0.45×, auto-picks the safe path after 4 s:
   «راهِ زر» (+40 % coins this khan, one extra environmental event) or «راهِ امن» (telegraphs +0.4 s, fragments
   and puzzle targets glow brighter).
 - **Side objective** (one per khan, seeded from run seed × khan × lap), shown as a HUD chip with progress and
-  resolved when the trial is won: `coins` (۷ سکهٔ طلایی…), `clean` (تا نیمهٔ خان بی‌برخورد بمان), `jumps`
-  (سه پرشِ دقیق پشت‌سرهم), `ducks`, `dodge`, `perfect` (یک پنجرهٔ عالی), `fragments` (هر سه یادگار).
-  Reward 60–140 coins (table in §5), paid on trial victory.
+  resolved when the trial is won (a stumble or a missed window can fail `clean` / `perfect` — «از دست رفت» on the
+  chip, no other penalty). Ten kinds across the seven khans: `coins` (۷–۱۰ سکهٔ طلایی), `clean` (تا نیمهٔ خان
+  بی‌برخورد بمان), `jumps` (سه/چهار پرشِ دقیق), `ducks`, `dodge` (۵–۶ گذرِ پاک), `water` (قطره‌های چشمه),
+  `nomirage` (سراب‌نشناس), `perfect` (یک پنجرهٔ عالی), `fragments` (هر سه یادگار), `torches` (مشعل‌های غار).
+  Reward 80–140 coins (table in §5), paid on trial victory.
 - **Environmental events** (one or two per ride, telegraphed 2 s ahead, each with its own audio cue):
   rockslide detour (khan 3, 7: two lanes blocked, boulders tumble), sandstorm (khan 2: fog closes in, lane cues
   brighter), fire whirl (khan 3: a slow fire column crossing lanes), spore clouds (khan 4: haze + extra
@@ -102,14 +104,21 @@ The ride is filled with content, never with empty road:
 
 ---
 
-## 4. HUD additions (`hud.js` / `hud.css`)
+## 4. HUD additions (`hud.js` / `hud.css`, glyphs in `icons-run.js`)
 
-- Boss HP bar under the trial strip: segments per phase, segment drains with `bossHp(enc).hp`, phase chips with
-  the phase name (current highlighted), timer text «۸ ث» when < 10 s (ring turns red, already `urgent`).
-- Weak-point sprite on the boss model (world), pulsing while a window is live.
-- Ability ring: generic multi-ability (`HUD.ability({ id, frac, ready, name, color })`); «نامِ یزدان» keeps its ring.
-- Side-objective chip (bottom-start): icon + «۳ / ۷» progress; flashes gold when complete.
-- Damage popups and grade chips in a pooled DOM layer; `backdrop-filter` removed from hud.css (rule 3).
+- Boss HP bar under the trial strip (`bossHp(enc)` in boss-rules.js): one segment per phase, width ∝ the phase's
+  `required`, the current segment drains as the phase progresses; phase chips carry the short phase name (current
+  highlighted); numeric timer «۸ ث» when < 10 s (the ring was already `urgent`).
+- Weak-point sprite on the boss rig (`g.weak(kind, bone, …)` / `g.weakOn`), pulsing while a timed window is live and
+  hidden the moment it expires.
+- Side-objective chip (bottom-start): glyph + «۳ / ۷» progress; gold when done, «از دست رفت» when failed.
+- Damage popups and grade chips in a pooled DOM layer (`HUD.popup`), never allocated per hit.
+- `HUD.haze(amount, color)` for sandstorms / spores / the Div's dark; `HUD.choice(options, onPick)` for «راه».
+- A missed window closes the prompt ring in red (`Notify.promptMiss()`), so «دیر شد» is visible without reading.
+- Styling: no `backdrop-filter`; semantic tokens with literal fallbacks (`var(--text-1, #fff8e7)`, `--surface-1`,
+  `--line`, `--sat`/`--sab`) so hud.css / notify.css render identically before and after the design-system merge;
+- 13 px floors on every small label; 360 px-wide layouts keep the top bar on a three-column grid so the sound
+  button is never clipped; `text-lg`/`text-xl` lift the power-up column above the hint row.
 
 ---
 
@@ -133,16 +142,26 @@ Missions: daily «۵ یادگار جمع کنید», «۲ هدفِ جانبی ک
 
 ## 6. Contracts (additions only)
 
-- HUD: `HUD.bossBar(null)` semantics kept; new `HUD.damage()`, `HUD.sideObjective()`, `HUD.choice()`.
-- Notify: new `promptMiss()`, `banner` tones reused.
-- Audio (optional chaining): `play('hit'|'hitBig'|'weakpoint'|'miss'|'phase'|'collect'|'puzzleOk'|'puzzleBad'|`
-  'event'|'chestOpen'|'equip'|'shield')`, `setBossPhase?.(n, total)`, `stinger?.(…)`, `setAmbience?.(zone|null)`,
-  `setScene?.('end')`.
-- Save: `fragments` (object, default `{}`), `stats.fragments`, `stats.sideObjectives`, `stats.puzzles` — all
-  read with `?? 0`; `SAVE_VERSION` stays 4.
-- Summary (`UI.over`): new optional fields `sideObjectives`, `fragments`, `puzzles` (counts) — additive.
-- Telemetry: new events `side_objective`, `env_event`, `fragment_collect`, `puzzle`, `timing_grade`,
-  `boss_phase`, `boss_finisher`; existing names unchanged.
+- HUD: every existing method kept; new `HUD.sideObjective(o|null)`, `HUD.popup({ pos, camera, vw, vh, text, tone, dy })`,
+  `HUD.popupClear()`, `HUD.haze(amount, color)`, `HUD.choice(options|null, onPick)`. `HUD.bossBar(b)` now also
+  renders the HP segments, chips and timer from `bossHp(enc)`.
+- Notify: new `promptMiss()`; danger tones added for mirage / veil / spear / ember / ice / rock.
+- Audio (optional chaining only — nothing new is required): `play('hit' | 'hitBig' | 'weakpoint' | 'miss' | 'collect' |
+  'puzzleOk' | 'puzzleBad' | 'event' | 'chestOpen' | 'equip' | 'shield')`, `setBossKind?.(zone)`,
+  `setBossPhase?.(index, total)`, `setEncounterNear?.(true)`, `stinger?.('bossDown' | 'campaignComplete' | 'defeat' |
+  'revive')`, `setAmbience?.(zone | null)`, `setScene?.('end')`.
+- Save: `fragments` (object, default `{}`), `stats.fragments`, `stats.sideObjectives`, `stats.puzzles` — all read with
+  `?? 0`; `SAVE_VERSION` stays 4.
+- Summary (`UI.over`): new optional fields `sideObjectives`, `fragments`, `puzzles` (counts) and `grades`
+  (`{ perfect, good, late, miss }`) — additive.
+- Progression data for the codex / shop streams: `RELIC_PERKS` + `relicEffects(treasure)` (permanent perks per trial
+  treasure), `upgradeDesc(key, lv)` (exact value at every level), four blessings (`cypress_shade`, `falcon_eye`,
+  `pattern_secret`, `hunt_fire`) and two Rakhsh skills (`trail`, `neigh`); glyphs via `icons-run.js`
+  (`BLESSING_ICON` / `RAKHSH_SKILL_ICON` extended there, never in `icons.js`).
+- Telemetry: new events `side_objective`, `env_event`, `fragment_collect`, `puzzle`, `timing_grade`, `path_choice`,
+  `khan_content`, `shade`, `torch`, `boss_phase`, `boss_fork`, `boss_finisher`; existing names unchanged.
+- QA: khan lengths moved from `400 - 150 + 1` to `G.trialAt(zone) + 1` (one-line edits in `t_e2e`, `t_hud`,
+  `t_budget`, `t_shots_bosses`).
 
 ---
 
