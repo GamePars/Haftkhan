@@ -254,7 +254,7 @@ export class AudioEngine {
     }
   }
   get intensity() { return this._intensity; }
-  _bossLevel() { return this.boss ? (0.4 + 0.6 * this._intensity) * (1 + 0.2 * this.bossPhase) * MIX.boss : 0; }
+  _bossLevel() { return this.boss ? (0.4 + 0.6 * this._intensity) * (1 + 0.2 * this.bossPhase) : 0; }
   _applyBoss(sting) {
     if (!this.ctx) return;
     const now = this._real(), kind = this.bossKind || BOSS_KINDS[this.zone];
@@ -419,7 +419,7 @@ export class AudioEngine {
   _playEvent(L, ev) {
     const inst = this.kit.instruments[ev.inst];
     const bus = L.buses[ev.bus] || L.buses.lead; const dest = bus.n;
-    const lvl = ev.bus === 'drums' || ev.bus === 'boss' ? 1 : (L.plan.levels[ev.bus] ?? 1);
+    const lvl = ev.bus === 'drums' ? 1 : ev.bus === 'boss' ? MIX.boss : (L.plan.levels[ev.bus] ?? 1); // the boss part adds energy, not loudness
     let end;
     if (inst) { const opts = Object.assign({}, ev.opts); if (ev.inst === 'strings' && ev.bus === 'lead') opts.lead = true; if (ev.inst === 'santur' && ev.bus === 'accomp') opts.ring = ev.dur * 1.8 + 0.2; end = inst.play(dest, ev.t, ev.hz, ev.dur, clamp(ev.vel * lvl, 0, 1.3), opts); }
     else { const kit = this.kit.drums[ev.inst]; if (!kit || !kit[ev.opts.stroke]) return; end = kit[ev.opts.stroke].play(dest, ev.t, ev.vel * (DRUM_TRIM[ev.inst] ?? 1)); }
