@@ -170,10 +170,48 @@ Missions: daily «۵ یادگار جمع کنید», «۲ هدفِ جانبی ک
 
 ## 7. QA & evidence
 
-- Unit (`node --test`): `feel.test.js`, `events.test.js`, boss-rules additions (HP, grades, phases), progression additions.
-- Browser: `t_feel.js` (dragon counter chain: projectile, burst, popup text, HP change, hit-stop), `t_bosses.js`
-  (each boss: phases reachable, win/lose, screenshots at telegraph / window / impact / phase change / victory),
-  `t_events.js` (side objectives, fragments, puzzles resolve and reward), plus the existing `t_e2e`, `t_hud`,
-  `t_traffic4`, `t_soak`, `t_budget`.
-- Pacing measured with `hk.step` and the e2e bot: seconds per khan before/after and a full-campaign estimate
-  (numbers in the final report).
+All numbers below are from the final build, headless Chromium (SwiftShader), portrait 390×844 unless noted; the bot is the
+e2e lane planner (it now knows the 2.3 spawns: steers around soft fire whirls, never fast-falls onto a jumpable, ignores
+the pass-through banner gates).
+
+| Suite | 2.2.0 (main) | 2.3.0 |
+|---|---|---|
+| Unit (`npm test`, `node --test`) | 52 | **73** — feel (5), events (7), boss-rules (6), progression (+3) |
+| `t_hud.js` | 26 | 26 |
+| `t_e2e.js` | 58 | 58 — traffic: 6 / 6 khans survive 60 s, 0 deaths, 0 impossible rows |
+| `t_traffic4.js` | 7 / 7 zones | 7 / 7 zones, `impossible: []` |
+| `t_feel.js` (new) | — | 20 / 20 |
+| `t_bosses.js` (new) | — | 65 / 65 portrait (landscape in the report) |
+| `t_events.js` (new) | — | 18 / 18 portrait |
+| `t_budget.js` (medium) | ≤ ~120 calls / ≤ ~250k tris | 49–67 draw calls, 114k–192k tris per khan; dragon trial 52 / 146k; menu 29 / 134k |
+
+**Pacing** (seconds, bot, `hk.step`; ride = khan start → trial, trial = trial → won):
+
+| خان | 1 | 2 | 3 | 4 | 5 | 6 | 7 | campaign |
+|---|---|---|---|---|---|---|---|---|
+| ride | 16.4 | 18.3 | 20.2 | 22.0 | 23.8 | 25.6 | 27.4 | |
+| trial | 20.6 | 9.0 | 47.0 | 22.9 | 28.4 | 26.1 | 18.6 | |
+| total | 37.0 | 27.3 | 67.2 | 45.0 | 52.3 | 51.7 | 46.0 | **≈ 327 s** |
+
+Before: the e2e campaign section (no traffic) took 205 s / 4130 m; now 322 s / 5958 m (+57 %). Rides grow by ~1.8 s per
+khan (16 → 27 s) and every ride carries its choice, side objective, event(s), three fragments and a puzzle. The dragon
+(khan 3) is the longest trial by design (three phases: fire, dives, counters) and the thirst trial the shortest.
+
+**Boss evidence** (`t_bosses.js`, one run): every boss won through real play (no grace) in 15–47 s, every phase reached, a
+lane telegraph shown for all seven, timed windows opened and the action chain landed with hit-stop (0.075 s, 0.09 s on
+big strikes) on lion / dragon / olad / arjang / div, the weak-point marker live during windows on lion / dragon / olad /
+arjang, the lose path (timeout → reason) on all seven. Screenshots per boss: `boss-<port|land>-<id>-1-telegraph`,
+`-2-window`, `-3-flight`, `-3-impact`, `-4-phaseN`, `-5-finisher`, `-6-victory`, `-7-defeat`, plus `-8-home`.
+
+**Feel evidence** (`t_feel.js`, dragon counter): window opens (weak point visible, ring + label) → tap starts the chain
+(no instant progress) → wind-up pose → bolt in flight → impact (debris burst, flash, ring, «−۱» popup, HP segment drains,
+hit-stop at 12 % time, shake, dragon flinch) → time scale back to 1 → expired window closes red and counts as a miss.
+
+**Events evidence** (`t_events.js`): the «راه» choice applies (زر: ×1.4 coins + extra event; امن: +0.4 s telegraphs;
+auto-pick after 4 s), side objectives show progress, pay only on a trial win and fail visibly, fragments save additively
+(`save.fragments['k0-<i>']`, `SAVE_VERSION` unchanged), puzzles resolve and pay or fail softly, the sandstorm haze opens
+and clears, the rockslide drops boulders, and every khan is won with its ride content present.
+
+Coordinator follow-ups verified in the same suites: the home showcase hides the chaser and every trial actor until a run
+starts (`boss-*-8-home`), toasts start below the taller trial strip, the HUD top bar keeps three columns at 360 px, and
+`hud.css` / `notify.css` use the semantic tokens with literal fallbacks.
