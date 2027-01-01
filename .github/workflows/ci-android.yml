@@ -1,0 +1,82 @@
+name: CI and Android debug APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'game/**'
+      - 'backend/**'
+      - 'scripts/**'
+      - 'docs/**'
+      - 'HAFT_KHAN_GDD_PRD_2.1.md'
+      - 'README.md'
+      - '.gitignore'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: haftkhan-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            game/package-lock.json
+            backend/package-lock.json
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+      - name: Install and build web game
+        working-directory: game
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Sync Capacitor
+        working-directory: game
+        run: npx cap sync android
+      - name: Install, type-check and test backend
+        working-directory: backend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
+      - name: Build Android debug APK
+        working-directory: game/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+      - name: Verify APK and checksum
+        run: |
+          APK="game/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$APK"
+          sha256sum "$APK" | tee apk-sha256.txt
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: haftkhan-android-debug
+          path: |
+            game/android/app/build/outputs/apk/debug/app-debug.apk
+            apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 14

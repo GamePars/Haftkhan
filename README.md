@@ -1,3 +1,4 @@
+ HEAD
 # هفت‌خان — رستم و رخش در راه مازندران
 
 بازی موبایلی دوندهٔ بی‌پایان سه‌بعدی بر پایهٔ هفت‌خان رستم در شاهنامهٔ فردوسی؛ ساخته‌شده با three.js، بسته‌بندی‌شده با Capacitor برای اندروید، با بک‌اند Fastify/PostgreSQL برای حساب کاربری، ذخیرهٔ ابری، جدول امتیاز و پرداخت به تومان.
@@ -86,3 +87,10 @@ bash scripts/build-android.sh        # APK دیباگ (نیاز به JDK 17+؛ S
 ## مجوز و محتوا
 
 متن‌های شاهنامه از گنجور (ganjoor.net) و تأییدشده در `docs/research/haft-khan-shahnameh.md`؛ سه‌بعدی‌ها و بافت‌ها کاملاً رویه‌ای و بدون فایل تصویری بیرونی‌اند؛ فونت وزیرمتن (OFL).
+
+## مخزن و CI
+
+- سورس کامل (۲٫۲٫۰) در شاخهٔ `main` است؛ تاریخچهٔ ساخت در شاخه‌های `ui-screens`, `characters-3d`, `world-3d`, `audio` هم پوشش داده شده است.
+- خط لولهٔ `.github/workflows/ci-android.yml`: build وب، آزمون بک‌اند، و APK دیباگ (artifact هفتخان-android-debug). اجرا با push روی `main` یا دستی (workflow_dispatch).
+- نسخهٔ فعلی: `2.2.0` (versionCode 3). جزئیات: `CHANGELOG-2.2.0.fa.md`.
+- امنیت: هرگز `.env`، کلیدهای API، رمز پایگاه داده یا کلید امضای Android را commit نکنید (نمونه‌ها فقط `.env.example`).

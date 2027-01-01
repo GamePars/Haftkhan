@@ -1,6 +1,48 @@
-node_modules/
-.DS_Store
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.local
 *.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Node dependencies and build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+**/coverage/
+
+# Android / Gradle outputs and local configuration
+.gradle/
+**/.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.hprof
+captures/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Test output / generated media
+work/
+render/
+# coordinator/QA workspace artifacts (this sandbox)
 work/
 .hk-servers/
-game/dist/
+.DS_Store
