@@ -14,7 +14,7 @@
   function bot() {
     if (G.state !== 'running') return;
     if (G.windowPrompt) { G.tap(); return; }
-    const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer);
+    const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer && !s.ignore); // banner gates (ignore) are pass-through bonus arches
     const softLanes = solid.filter((q) => q.soft && q.z > -70 && q.z < 3).map((q) => q.lane); // 2.3 fire whirls only stumble, but a player steers around them
     const blocking = (l, from, to) => solid.some((s) => s.kind === 'full' && s.lane === l && (s.z + s.len / 2) > from && (s.z - s.len / 2) < to);
     const ttc = (o) => (-o.z - o.len / 2 - 0.75) / Math.max(1, G.speed + (o.vz || 0));

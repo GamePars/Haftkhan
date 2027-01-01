@@ -85,12 +85,15 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 7px; border-radius: 
 
 /* ---------- text scale (accessibility) ---------- */
 body.text-lg { --hud-msg-top: 168px; } body.text-xl { --hud-msg-top: 186px; }
+/* 2.3: the trial strip grew (HP bar + phase chips) — toasts and the badge start below it while a trial is on */
+body.has-heat { --heat-extra: 32px; } /* the heat bar lifts the strip by 32 px */
+body.has-trial { --hud-msg-top: calc(206px + var(--heat-extra, 0px)); } body.has-trial.text-lg { --hud-msg-top: calc(224px + var(--heat-extra, 0px)); } body.has-trial.text-xl { --hud-msg-top: calc(242px + var(--heat-extra, 0px)); }
 body.text-lg #score { font-size: 2.9rem; } body.text-lg #khan-name { font-size: 1.2rem; } body.text-lg #khan-num, body.text-lg .hpill { font-size: .88rem; } body.text-lg #boss-name { font-size: .98rem; } body.text-lg #boss-phase { font-size: .8rem; } body.text-lg #combo b { font-size: 1.8rem; } body.text-lg #combo span, body.text-lg .pw span { font-size: .8rem; } body.text-lg #hints { font-size: .95rem; }
 body.text-xl #score { font-size: 3.3rem; } body.text-xl #khan-name { font-size: 1.35rem; } body.text-xl #khan-num, body.text-xl .hpill { font-size: .96rem; } body.text-xl #boss-name { font-size: 1.08rem; } body.text-xl #boss-phase { font-size: .88rem; } body.text-xl #combo b { font-size: 2rem; } body.text-xl #combo span, body.text-xl .pw span { font-size: .88rem; } body.text-xl #hints { font-size: 1.05rem; }
 
 /* ---------- short viewports (landscape phones) ---------- */
 @media (max-height: 540px) {
-  :root { --hud-msg-top: 76px; }
+  :root { --hud-msg-top: 76px; } body.has-trial { --hud-msg-top: calc(104px + var(--heat-extra, 16px)); }
   body.text-lg, body.text-xl { --hud-msg-top: 80px; }
   #hud-top { padding: 8px 12px 0; }
   #score { font-size: 1.8rem; } #hud-stats { margin-top: 2px; } #hud-center { display: flex; align-items: center; gap: 10px; padding: 2px 12px; border-radius: 999px; }

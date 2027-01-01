@@ -68,7 +68,7 @@ export const HUD = {
     this.soundIcon();
   },
   setVisible(v) { this.el.hud.classList.toggle('hidden', !v); },
-  hasHeat(v) { this.el.hud.classList.toggle('has-heat', v); },
+  hasHeat(v) { this.el.hud.classList.toggle('has-heat', v); document.body.classList.toggle('has-heat', v); }, // body copy drives the toast offset below the strip
   /** tap-cooldown ring for a trial ability (witch: «نامِ یزدان»); o = null hides */
   ability(o) {
     let el = document.getElementById('hud-ability');
@@ -118,8 +118,8 @@ export const HUD = {
   /** trial strip: objective, phase, boss HP (phase segments), phase chips, pips, remaining time ring + numeric timer under 10 s */
   bossBar(b) {
     const el = this.el;
-    if (!b) { if (!el.trial.classList.contains('hidden')) { el.trial.classList.add('hidden'); this._bossKey = ''; this._hpKey = ''; } this.ability(null); return; }
-    el.trial.classList.remove('hidden');
+    if (!b) { if (!el.trial.classList.contains('hidden')) { el.trial.classList.add('hidden'); this._bossKey = ''; this._hpKey = ''; document.body.classList.remove('has-trial'); } this.ability(null); return; }
+    el.trial.classList.remove('hidden'); document.body.classList.add('has-trial'); // toasts start below the taller strip (hud.css --hud-msg-top)
     el.trial.dataset.zone = b.zone;
     const phase = b.def.phases[b.phaseIndex];
     const key = b.zone + ':' + b.phaseIndex + ':' + b.progress;

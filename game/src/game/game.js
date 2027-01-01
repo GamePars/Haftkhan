@@ -710,6 +710,7 @@ export class Game {
           // every event spawn takes a lane that is clear around its arrival (clearLane): an event never stacks a second
           // jump on top of regular traffic in the same lane
           const lane = this.clearLane(c.lane, c.kind === 'firewhirl' ? -100 : c.kind === 'ember' ? -84 : -72);
+          if (lane < 0 && c.kind !== 'ghost') { this.envActive.next = Math.min(this.envActive.next, 0.3); continue; } // no clear lane yet: retry shortly
           if (c.kind === 'boulder') { const s = this.spawnObstacle('boulder', lane, -72, { zone, vz: c.vz, bossAttack: false }); if (s) s.event = 'rock'; }
           else if (c.kind === 'ember') { const s = this.spawnObstacle('ember', lane, -84, { zone }); if (s) s.event = 'ember'; }
           else if (c.kind === 'firewhirl') { const s = this.spawnObstacle('firewhirl', lane, -100, { zone, vz: c.vz }); if (s) { s.vx = c.vx; s.soft = true; } }
@@ -803,7 +804,7 @@ export class Game {
     const busy = (l) => this.slots.some((s) => s.active && !s.ghost && !s.ignore && s.lane === l && s.z > z - span && s.z < z + span);
     if (!busy(preferred)) return preferred;
     const free = [0, 1, 2].filter((l) => !busy(l));
-    return free.length ? free[Math.floor(this.random() * free.length)] : preferred;
+    return free.length ? free[Math.floor(this.random() * free.length)] : -1; // a full row nearby: the event waits (never stacks on traffic)
   }
   onEvent(ev) {
     if (!this.side) return;
@@ -1430,8 +1431,8 @@ export class Game {
     const flame = toon('#ff7a1a', { em: '#ff4a00', ei: 2.2, hard: true }), core = toon('#ffe08a', { em: '#ffb300', ei: 2.5, hard: true });
     const body = mesh(geo('cone', 0.9, 3.4, 8), flame, 0, 1.6, 0, Math.PI * 0.5, 0, 0, false); g.add(body);
     g.add(mesh(geo('cone', 0.45, 2.6, 8), core, 0, 1.6, 0.2, Math.PI * 0.5, 0, 0, false));
-    const gl = sprite('#ff8a2a', 1, 0.7); gl.scale.set(4.5, 4.5, 1); gl.position.y = 1.5; g.add(gl);
-    return { len: 2.4, halfW: 0.95, height: 3.2, tick: (t) => { body.rotation.z = Math.sin(t * 20) * 0.08; gl.material.opacity = 0.6 + Math.sin(t * 18) * 0.15; } };
+    const gl = sprite('#ff8a2a', 1, 0.45); gl.scale.set(2.6, 2.6, 1); gl.position.y = 1.5; g.add(gl); // a halo, not a screen-filling wedge
+    return { len: 2.4, halfW: 0.95, height: 3.2, tick: (t) => { body.rotation.z = Math.sin(t * 20) * 0.08; gl.material.opacity = 0.38 + Math.sin(t * 18) * 0.1; } };
   }
   /** Arjang's thrown spear: a long shaft flying at the rider — change lanes (it cannot be jumped or ducked) */
   buildSpear(g) {

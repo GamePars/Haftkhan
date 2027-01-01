@@ -15,7 +15,7 @@
     while ((G.state === 'running' || G.state === 'blessingSelect') && tt < 60) {
       if (G.state === 'blessingSelect') { G.selectBlessing(G.blessingOffer[0]); continue; }
       G.encounterDone = true;
-      const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer);
+      const solid = G.slots.filter((s) => s.active && !s.ghost && !s.timed && !s.hitPlayer && !s.ignore); // banner gates (ignore) are pass-through bonus arches
       const softLanes = solid.filter((q) => q.soft && q.z > -70 && q.z < 3).map((q) => q.lane); // 2.3 fire whirls only stumble, but a player steers around them
       const ttc = (o) => (-o.z - o.len / 2 - 0.75) / Math.max(1, G.speed + (o.vz || 0));
       { if (softLanes.includes(G.lane) && !solid.some((q) => q.kind === 'full' && q.z > -60 && q.z < 6)) { const alt = [G.lane - 1, G.lane + 1].filter((l) => l >= 0 && l <= 2 && !softLanes.includes(l) && !solid.some((q) => (q.kind === 'full' || q.soft) && q.lane === l && q.z > -45 && q.z < 3)); if (alt.length) { if (alt[0] < G.lane) G.left(); else G.right(); continue; } } } // leave a fire whirl's lane when the road ahead has no hard row
