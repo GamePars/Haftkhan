@@ -32,7 +32,7 @@ export const V = (slug, bn, t, m) => deepFreeze({ slug, bn, t, m });
 /** Anchor for a prose claim (one bayt on Ganjoor). */
 export const S = (slug, bn) => deepFreeze({ slug, bn });
 export const ganjoorUrl = (slug, bn) => GANJOOR + slug + (bn ? '#bn' + bn : '');
-export const bookName = (slug) => BOOKS[slug] || slug;
+export const bookName = (slug) => BOOKS[String(slug).split('/')[0]] || String(slug).split('/')[0];
 /** Human location, e.g. «داستان …، بخش ۵، بیت ۱۴» — digits are converted by the caller with faNum. */
 export const sourceLabel = (s) => bookName(s.slug) + (s.bn ? '، بیت ' + s.bn : '') + (s.sec ? ' (بخش ' + s.sec + ')' : '');
 
