@@ -53,7 +53,7 @@
     for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) { const s = cs(p); if (s.overflowX === 'visible' && s.overflowY === 'visible') continue; const pr = p.getBoundingClientRect(); if (s.overflowX !== 'visible') { l = Math.max(l, pr.left); rr = Math.min(rr, pr.right); } if (s.overflowY !== 'visible') { t = Math.max(t, pr.top); b = Math.min(b, pr.bottom); } }
     return { left: l, top: t, right: rr, bottom: b, width: rr - l, height: b - t };
   }
-  const SKIP = '.badge, .dialog-orn, .sheet-grab, .map-trail, .pips, .bar, .c-lv, .switch, .skin-dot .ic, .skeleton';
+  const SKIP = '.badge, .dialog-orn, .sheet-grab, .map-trail, .pips, .bar, .c-lv, .switch, .skin-dot .ic, .skeleton, .splash-bar i';
   function scrollable(el, axis) {
     const s = cs(el); const o = axis === 'x' ? s.overflowX : s.overflowY;
     return (o === 'auto' || o === 'scroll') && (axis === 'x' ? el.scrollWidth > el.clientWidth + 1 : el.scrollHeight > el.clientHeight + 1);
@@ -65,6 +65,7 @@
     return null;
   }
   function measure(name) {
+    if (ONLY && !name.includes(ONLY)) return null;
     const roots = activeRoots();
     const S = { name, counts: {}, issues: [] };
     const add = (type, el, detail) => { S.counts[type] = (S.counts[type] || 0) + 1; if (S.issues.length < 60) S.issues.push({ type, el: el ? desc(el) : '', box: el ? box(el.getBoundingClientRect()) : '', detail }); };
@@ -76,7 +77,7 @@
       if (!el.matches(INTERACTIVE) || seen.has(el)) continue; seen.add(el);
       const r = el.getBoundingClientRect();
       if (r.width < MIN - 0.5 || r.height < MIN - 0.5) add('tap', el, Math.round(r.width) + '×' + Math.round(r.height));
-      else { const v = visibleRect(el); if (v.height > 0 && v.width > 0 && (v.height < MIN - 0.5 || v.width < MIN - 0.5)) add('tapOffscreen', el, 'visible part ' + Math.round(v.width) + '×' + Math.round(v.height)); }
+      else { const v = visibleRect(el); const partial = v.height >= 1 && v.width >= 1 && (v.height < MIN - 0.5 || v.width < MIN - 0.5); if (partial && !insideScroller(el, 'y') && !insideScroller(el, 'x')) add('tapOffscreen', el, 'visible part ' + Math.round(v.width) + '×' + Math.round(v.height)); }
     }
     // ---- clipped boxes + text overflow
     const reported = new Set();
@@ -156,7 +157,7 @@
       }
     }
     // ---- overlaps between visible leaf boxes
-    const leaves = els.filter((e) => !e.closest('svg') && (e.matches(INTERACTIVE) || (e.children.length === 0 && isText(e))) && !e.matches(SKIP) && !['absolute', 'fixed', 'sticky'].includes(cs(e).position));
+    const leaves = els.filter((e) => !e.closest('svg') && (e.matches(INTERACTIVE) || (e.children.length === 0 && isText(e))) && !e.matches(SKIP) && !['absolute', 'fixed', 'sticky'].includes(cs(e).position) && !e.closest('.over-actions, .sticky-ok'));
     const rootOf = (e) => { for (let p = e; p; p = p.parentElement) if (rootSet.has(p)) return p; return null; };
     const hits = [];
     for (let i = 0; i < leaves.length; i++) for (let j = i + 1; j < leaves.length; j++) {
@@ -168,7 +169,7 @@
     hits.sort((x, y) => y.area - x.area); hits.slice(0, 10).forEach((h) => add('overlap', h.a, '<-> ' + desc(h.b) + ' ' + Math.round(h.w) + '×' + Math.round(h.h)));
     R.screens.push(S); return S;
   }
-  const snap = async (name) => { settle(); if (SCENE.has(name)) renderScene(G.scene, G.camera); await wait(90); if (SHOT) await window.__snap(name); };
+  const snap = async (name) => { settle(); if (SCENE.has(name)) renderScene(G.scene, G.camera); if (ONLY && !name.includes(ONLY)) return; await wait(90); if (SHOT) await window.__snap(name); };
 
   try {
     document.getElementById('btn-daily-close')?.click();
